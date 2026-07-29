@@ -1,0 +1,369 @@
+import React, { useState, useEffect } from 'react';
+import { NoteFile } from '../types';
+import {
+  Save,
+  Eye,
+  Edit3,
+  Link2,
+  Tag,
+  CheckCircle2,
+  Calendar,
+  Layers,
+  ArrowRight,
+  ExternalLink,
+} from 'lucide-react';
+
+interface NoteEditorProps {
+  note: NoteFile;
+  onSave: (filename: string, payload: any) => Promise<void>;
+  onNavigateToNote: (filename: string) => void;
+}
+
+export const NoteEditor: React.FC<NoteEditorProps> = ({
+  note,
+  onSave,
+  onNavigateToNote,
+}) => {
+  const [title, setTitle] = useState(note.title);
+  const [type, setType] = useState<'note' | 'task'>(note.type);
+  const [status, setStatus] = useState(note.status);
+  const [tagsInput, setTagsInput] = useState(note.tags.join(', '));
+  const [keywordsInput, setKeywordsInput] = useState(note.keywords.join(', '));
+  const [priority, setPriority] = useState(note.priority || 'medium');
+  const [due, setDue] = useState(note.due || '');
+  const [content, setContent] = useState(note.content);
+
+  const [mode, setMode] = useState<'split' | 'edit' | 'preview'>('split');
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+
+  // Synchronize state when note changes
+  useEffect(() => {
+    setTitle(note.title);
+    setType(note.type);
+    setStatus(note.status);
+    setTagsInput(note.tags.join(', '));
+    setKeywordsInput(note.keywords.join(', '));
+    setPriority(note.priority || 'medium');
+    setDue(note.due || '');
+    setContent(note.content);
+    setLastSavedTime(null);
+  }, [note.filename, note.updatedAt]);
+
+  const handleManualSave = async () => {
+    setIsSaving(true);
+    const tags = tagsInput.split(',').map((t) => t.trim()).filter(Boolean);
+    const keywords = keywordsInput.split(',').map((k) => k.trim()).filter(Boolean);
+
+    try {
+      await onSave(note.filename, {
+        title,
+        type,
+        status,
+        tags,
+        keywords,
+        priority: type === 'task' ? priority : undefined,
+        due: type === 'task' ? due : undefined,
+        content,
+      });
+      setLastSavedTime(new Date().toLocaleTimeString());
+    } catch (err) {
+      console.error('Save error:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Helper function to render text with clickable [[WikiLinks]]
+  const renderFormattedMarkdown = (text: string) => {
+    // Regex for [[wiki-link]]
+    const parts = text.split(/(\[\[[^\]]+\]\])/g);
+
+    return (
+      <div className="prose prose-invert max-w-none text-slate-200 text-sm leading-relaxed space-y-3">
+        {parts.map((part, idx) => {
+          if (part.startsWith('[[') && part.endsWith(']]')) {
+            const rawTarget = part.slice(2, -2).trim();
+            const targetFilename = rawTarget.endsWith('.md') ? rawTarget : `${rawTarget}.md`;
+            return (
+              <span
+                key={idx}
+                onClick={() => onNavigateToNote(targetFilename)}
+                className="wikilink inline-flex items-center gap-1 mx-0.5"
+                title={`Navigate to ${targetFilename}`}
+              >
+                <Link2 className="w-3 h-3 inline" />
+                {rawTarget}
+              </span>
+            );
+          }
+
+          // Basic headers and paragraph splitting
+          const lines = part.split('\n');
+          return lines.map((line, lIdx) => {
+            if (line.startsWith('# ')) {
+              return (
+                <h1 key={`${idx}-${lIdx}`} className="text-xl font-bold text-white border-b border-slate-800 pb-2 mt-4">
+                  {line.substring(2)}
+                </h1>
+              );
+            }
+            if (line.startsWith('## ')) {
+              return (
+                <h2 key={`${idx}-${lIdx}`} className="text-lg font-semibold text-purple-200 mt-3">
+                  {line.substring(3)}
+                </h2>
+              );
+            }
+            if (line.startsWith('### ')) {
+              return (
+                <h3 key={`${idx}-${lIdx}`} className="text-md font-medium text-purple-300 mt-2">
+                  {line.substring(4)}
+                </h3>
+              );
+            }
+            if (line.startsWith('- [ ] ')) {
+              return (
+                <div key={`${idx}-${lIdx}`} className="flex items-center gap-2 text-slate-300 ml-2">
+                  <input type="checkbox" disabled className="rounded bg-slate-900 border-slate-700" />
+                  <span>{line.substring(6)}</span>
+                </div>
+              );
+            }
+            if (line.startsWith('- [x] ') || line.startsWith('- [X] ')) {
+              return (
+                <div key={`${idx}-${lIdx}`} className="flex items-center gap-2 text-slate-400 line-through ml-2">
+                  <input type="checkbox" checked disabled className="rounded bg-slate-900 border-slate-700" />
+                  <span>{line.substring(6)}</span>
+                </div>
+              );
+            }
+            if (line.startsWith('- ')) {
+              return (
+                <li key={`${idx}-${lIdx}`} className="ml-4 list-disc text-slate-300">
+                  {line.substring(2)}
+                </li>
+              );
+            }
+            return <React.Fragment key={`${idx}-${lIdx}`}>{line}{lIdx < lines.length - 1 && <br />}</React.Fragment>;
+          });
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex-1 flex flex-col h-full bg-slate-950/80 overflow-hidden">
+      {/* Note Header Toolbar */}
+      <div className="p-4 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between gap-4">
+        <div className="flex-1 flex items-center gap-3">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Note Title..."
+            className="text-lg font-bold bg-transparent text-white border-b border-transparent hover:border-slate-700 focus:border-purple-500 focus:outline-none px-1 py-0.5 transition-colors"
+          />
+          <span className="text-xs font-mono text-slate-500">({note.filename})</span>
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex items-center gap-2">
+          {lastSavedTime && (
+            <span className="text-xs text-emerald-400 flex items-center gap-1 font-mono">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Saved & Committed ({lastSavedTime})
+            </span>
+          )}
+
+          {/* View Mode Toggle */}
+          <div className="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs font-medium">
+            <button
+              onClick={() => setMode('edit')}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                mode === 'edit' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              Edit
+            </button>
+            <button
+              onClick={() => setMode('split')}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                mode === 'split' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Split
+            </button>
+            <button
+              onClick={() => setMode('preview')}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                mode === 'preview' ? 'bg-slate-800 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Preview
+            </button>
+          </div>
+
+          <button
+            onClick={handleManualSave}
+            disabled={isSaving}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-medium shadow-md transition-all active:scale-95 disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+            {isSaving ? 'Saving...' : 'Save & Commit'}
+          </button>
+        </div>
+      </div>
+
+      {/* Frontmatter Metadata Control Bar */}
+      <div className="px-4 py-3 border-b border-slate-800/60 bg-slate-900/30 flex flex-wrap items-center gap-4 text-xs">
+        {/* Type Selector */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-slate-400 font-medium">Type:</span>
+          <select
+            value={type}
+            onChange={(e) => {
+              const newType = e.target.value as 'note' | 'task';
+              setType(newType);
+              if (newType === 'task' && !['todo', 'in_progress', 'done', 'backlog'].includes(status)) {
+                setStatus('todo');
+              }
+            }}
+            className="bg-slate-950 border border-slate-800 text-purple-300 rounded px-2 py-1 font-mono focus:outline-none focus:border-purple-500"
+          >
+            <option value="note">note</option>
+            <option value="task">task</option>
+          </select>
+        </div>
+
+        {/* Status Dropdown */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-slate-400 font-medium">Status:</span>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="bg-slate-950 border border-slate-800 text-cyan-300 rounded px-2 py-1 font-mono focus:outline-none focus:border-cyan-500"
+          >
+            {type === 'task' ? (
+              <>
+                <option value="backlog">backlog</option>
+                <option value="todo">todo</option>
+                <option value="in_progress">in_progress</option>
+                <option value="done">done</option>
+              </>
+            ) : (
+              <>
+                <option value="draft">draft</option>
+                <option value="active">active</option>
+                <option value="archived">archived</option>
+              </>
+            )}
+          </select>
+        </div>
+
+        {/* Task Priority & Due Date (If task) */}
+        {type === 'task' && (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-400 font-medium">Priority:</span>
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                className="bg-slate-950 border border-slate-800 text-amber-300 rounded px-2 py-1 font-mono"
+              >
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="urgent">urgent</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="date"
+                value={due}
+                onChange={(e) => setDue(e.target.value)}
+                className="bg-slate-950 border border-slate-800 text-slate-200 rounded px-2 py-0.5 text-xs font-mono"
+              />
+            </div>
+          </>
+        )}
+
+        {/* Tags */}
+        <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
+          <Tag className="w-3.5 h-3.5 text-purple-400" />
+          <input
+            type="text"
+            value={tagsInput}
+            onChange={(e) => setTagsInput(e.target.value)}
+            placeholder="tags (comma separated)"
+            className="w-full bg-slate-950 border border-slate-800 text-slate-300 rounded px-2 py-1 text-xs placeholder-slate-600 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Editor (Left Pane) */}
+        {(mode === 'edit' || mode === 'split') && (
+          <div className="flex-1 border-r border-slate-800/80 p-4 flex flex-col">
+            <div className="flex justify-between items-center text-xs text-slate-500 mb-2 font-mono">
+              <span>MARKDOWN CONTENT</span>
+              <span>Obsidian [[WikiLink]] syntax supported</span>
+            </div>
+            <textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="Write your markdown note here... Use [[Note Title]] to link to other notes!"
+              className="flex-1 w-full bg-slate-950/60 text-slate-200 p-4 rounded-xl border border-slate-800 font-mono text-sm leading-relaxed resize-none focus:outline-none focus:border-purple-500/80 transition-colors"
+            />
+          </div>
+        )}
+
+        {/* Preview & Backlinks (Right Pane) */}
+        {(mode === 'preview' || mode === 'split') && (
+          <div className="flex-1 p-6 overflow-y-auto bg-slate-950/40 flex flex-col justify-between">
+            <div>
+              <div className="flex justify-between items-center text-xs text-slate-500 mb-4 font-mono pb-2 border-b border-slate-800/60">
+                <span>LIVE PREVIEW</span>
+                <span>Click [[WikiLinks]] to navigate</span>
+              </div>
+              {renderFormattedMarkdown(content)}
+            </div>
+
+            {/* Backlinks & Outgoing Links Panel */}
+            <div className="mt-8 pt-4 border-t border-slate-800/80 space-y-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-purple-300">
+                <Link2 className="w-4 h-4 text-purple-400" />
+                Backlinks ({note.backlinks.length}) & Network Links
+              </div>
+
+              {note.backlinks.length === 0 ? (
+                <p className="text-xs text-slate-500 italic">No incoming links to this note yet.</p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {note.backlinks.map((bl) => (
+                    <button
+                      key={bl.filename}
+                      onClick={() => onNavigateToNote(bl.filename)}
+                      className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-purple-500/40 text-left text-xs flex items-center justify-between group transition-all"
+                    >
+                      <span className="text-slate-300 font-medium group-hover:text-purple-300">
+                        {bl.title}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-purple-400 transform group-hover:translate-x-0.5 transition-all" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
