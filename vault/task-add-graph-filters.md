@@ -1,11 +1,11 @@
 ---
 title: Interactive Network Graph View
 type: task
-status: backlog
+status: todo
 priority: medium
 due: '2026-08-05'
 createdAt: '2026-07-29T21:12:00Z'
-updatedAt: '2026-08-05T10:21:45.004Z'
+updatedAt: '2026-08-05T10:21:49.408Z'
 tags:
   - task
   - graph
