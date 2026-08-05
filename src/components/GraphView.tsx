@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { GraphNode, GraphLink } from '../types';
 import { Network, RefreshCw, ZoomIn, ZoomOut, Info } from 'lucide-react';
 
@@ -8,287 +8,509 @@ interface GraphViewProps {
   onSelectNode: (filename: string) => void;
 }
 
+interface SimNode {
+  id: string;
+  filename: string;
+  title: string;
+  type: 'note' | 'task' | 'diagram';
+  status: string;
+  tags: string[];
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  pinned: boolean;
+}
+
 export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [hoveredNode, setHoveredNode] = useState<GraphNode | null>(null);
-  const [zoom, setZoom] = useState<number>(1);
-
-  // Force-directed simulation positions state
-  const simNodesRef = useRef<Array<GraphNode & { x: number; y: number; vx: number; vy: number }>>([]);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const simNodesRef = useRef<SimNode[]>([]);
   const animFrameRef = useRef<number | null>(null);
-  const isDraggingRef = useRef<boolean>(false);
-  const dragNodeRef = useRef<(GraphNode & { x: number; y: number; vx: number; vy: number }) | null>(null);
+  const hoveredNodeRef = useRef<SimNode | null>(null);
+  const dragNodeRef = useRef<SimNode | null>(null);
+  const isDraggingRef = useRef(false);
+  const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Initialize simulation positions
+  const [hoveredNodeState, setHoveredNodeState] = useState<SimNode | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panRef = useRef({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const isPanningRef = useRef(false);
+  const panStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+
+  // Keep refs in sync with state
+  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
+  useEffect(() => { panRef.current = pan; }, [pan]);
+
+  // Initialize / update simulation nodes when graph data changes
   useEffect(() => {
-    const width = 800;
-    const height = 600;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const cw = rect.width || 900;
+    const ch = rect.height || 600;
+    canvas.width = cw * window.devicePixelRatio;
+    canvas.height = ch * window.devicePixelRatio;
+    canvas.style.width = `${cw}px`;
+    canvas.style.height = `${ch}px`;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+    // Preserve positions for existing nodes, place new nodes
+    const existingMap = new Map<string, SimNode>();
+    simNodesRef.current.forEach(n => existingMap.set(n.id, n));
 
     simNodesRef.current = nodes.map((node, i) => {
-      const angle = (i / nodes.length) * 2 * Math.PI;
-      const radius = 180 + Math.random() * 60;
+      const existing = existingMap.get(node.id);
+      if (existing) {
+        // Preserve position, update metadata
+        return { ...existing, title: node.title, type: node.type, status: node.status, tags: node.tags };
+      }
+      // New node — place in a circle
+      const angle = (i / Math.max(nodes.length, 1)) * 2 * Math.PI + Math.random() * 0.3;
+      const radius = 120 + Math.random() * 80;
       return {
         ...node,
-        x: width / 2 + Math.cos(angle) * radius,
-        y: height / 2 + Math.sin(angle) * radius,
+        x: cw / 2 + Math.cos(angle) * radius,
+        y: ch / 2 + Math.sin(angle) * radius,
         vx: 0,
         vy: 0,
+        pinned: false,
       };
     });
 
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    // If first load, center the pan
+    if (existingMap.size === 0) {
+      setPan({ x: 0, y: 0 });
+      panRef.current = { x: 0, y: 0 };
+    }
 
-    // Run simple force-directed simulation step loop
-    const runSim = () => {
+    // Cancel previous animation
+    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+
+    let alpha = 1.0; // Simulation "temperature" — decays to stabilize
+
+    const tick = () => {
       const simNodes = simNodesRef.current;
+      const currentZoom = zoomRef.current;
+      const currentPan = panRef.current;
 
-      // 1. Repulsion between nodes
+      // ── Physics Step ──
+      alpha = Math.max(alpha * 0.995, 0.005); // Cool down slowly
+
+      // Repulsion (all pairs)
       for (let i = 0; i < simNodes.length; i++) {
         for (let j = i + 1; j < simNodes.length; j++) {
-          const n1 = simNodes[i];
-          const n2 = simNodes[j];
-          const dx = n2.x - n1.x;
-          const dy = n2.y - n1.y;
+          const a = simNodes[i], b = simNodes[j];
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
           const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          if (dist < 250) {
-            const force = (250 - dist) / dist * 0.4;
-            const fx = (dx / dist) * force;
-            const fy = (dy / dist) * force;
-            n1.vx -= fx;
-            n1.vy -= fy;
-            n2.vx += fx;
-            n2.vy += fy;
+          if (dist < 300) {
+            const strength = ((300 - dist) / dist) * 0.35 * alpha;
+            const fx = dx * strength;
+            const fy = dy * strength;
+            if (!a.pinned) { a.vx -= fx; a.vy -= fy; }
+            if (!b.pinned) { b.vx += fx; b.vy += fy; }
           }
         }
       }
 
-      // 2. Attraction along links
-      links.forEach((link) => {
-        const sourceNode = simNodes.find((n) => n.id === link.source);
-        const targetNode = simNodes.find((n) => n.id === link.target);
-        if (sourceNode && targetNode) {
-          const dx = targetNode.x - sourceNode.x;
-          const dy = targetNode.y - sourceNode.y;
-          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          const force = (dist - 120) * 0.03;
-          const fx = (dx / dist) * force;
-          const fy = (dy / dist) * force;
-          sourceNode.vx += fx;
-          sourceNode.vy += fy;
-          targetNode.vx -= fx;
-          targetNode.vy -= fy;
-        }
-      });
+      // Attraction along links
+      for (const link of links) {
+        const src = simNodes.find(n => n.id === link.source);
+        const tgt = simNodes.find(n => n.id === link.target);
+        if (!src || !tgt) continue;
+        const dx = tgt.x - src.x;
+        const dy = tgt.y - src.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const strength = (dist - 140) * 0.02 * alpha;
+        const fx = (dx / dist) * strength;
+        const fy = (dy / dist) * strength;
+        if (!src.pinned) { src.vx += fx; src.vy += fy; }
+        if (!tgt.pinned) { tgt.vx -= fx; tgt.vy -= fy; }
+      }
 
-      // 3. Center gravity force
-      const centerX = width / 2;
-      const centerY = height / 2;
-      simNodes.forEach((n) => {
-        if (n !== dragNodeRef.current) {
-          n.vx += (centerX - n.x) * 0.005;
-          n.vy += (centerY - n.y) * 0.005;
-          n.vx *= 0.85; // Damping
-          n.vy *= 0.85;
-          n.x += n.vx;
-          n.y += n.vy;
-        }
-      });
+      // Center gravity + velocity integration
+      for (const n of simNodes) {
+        if (n.pinned) continue;
+        n.vx += (cw / 2 - n.x) * 0.003 * alpha;
+        n.vy += (ch / 2 - n.y) * 0.003 * alpha;
+        n.vx *= 0.82;
+        n.vy *= 0.82;
+        n.x += n.vx;
+        n.y += n.vy;
+      }
 
-      // Render onto canvas
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      // ── Render ──
       ctx.save();
-      ctx.scale(zoom, zoom);
+      ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
 
-      // Render links
-      links.forEach((link) => {
-        const sourceNode = simNodes.find((n) => n.id === link.source);
-        const targetNode = simNodes.find((n) => n.id === link.target);
-        if (sourceNode && targetNode) {
-          const isHoveredLink =
-            hoveredNode && (hoveredNode.id === sourceNode.id || hoveredNode.id === targetNode.id);
+      // Background gradient
+      const bgGrad = ctx.createRadialGradient(cw / 2, ch / 2, 0, cw / 2, ch / 2, cw * 0.6);
+      bgGrad.addColorStop(0, 'rgba(139, 92, 246, 0.03)');
+      bgGrad.addColorStop(0.5, 'rgba(6, 182, 212, 0.015)');
+      bgGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, cw, ch);
 
-          ctx.beginPath();
-          ctx.moveTo(sourceNode.x, sourceNode.y);
-          ctx.lineTo(targetNode.x, targetNode.y);
-          ctx.strokeStyle = isHoveredLink ? 'rgba(56, 189, 248, 0.8)' : 'rgba(255, 255, 255, 0.12)';
-          ctx.lineWidth = isHoveredLink ? 2 : 1;
-          ctx.stroke();
-        }
-      });
+      ctx.save();
+      ctx.translate(currentPan.x, currentPan.y);
+      ctx.scale(currentZoom, currentZoom);
 
-      // Render nodes
-      simNodes.forEach((node) => {
-        const isHovered = hoveredNode?.id === node.id;
-        const isTask = node.type === 'task';
-        const radius = isHovered ? 14 : 10;
+      const hovered = hoveredNodeRef.current;
+
+      // Draw links
+      for (const link of links) {
+        const src = simNodes.find(n => n.id === link.source);
+        const tgt = simNodes.find(n => n.id === link.target);
+        if (!src || !tgt) continue;
+
+        const isHighlighted = hovered && (hovered.id === src.id || hovered.id === tgt.id);
 
         ctx.beginPath();
-        ctx.arc(node.x, node.y, radius, 0, 2 * Math.PI);
+        ctx.moveTo(src.x, src.y);
+        ctx.lineTo(tgt.x, tgt.y);
 
-        if (isTask) {
-          ctx.fillStyle = node.status === 'done' ? '#10b981' : '#06b6d4';
+        if (isHighlighted) {
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+          ctx.lineWidth = 2;
         } else {
-          ctx.fillStyle = node.status === 'missing' ? '#64748b' : '#8b5cf6';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+          ctx.lineWidth = 1;
         }
-
-        ctx.shadowColor = ctx.fillStyle;
-        ctx.shadowBlur = isHovered ? 15 : 8;
-        ctx.fill();
-        ctx.shadowBlur = 0;
-
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Node Title Text
-        ctx.font = isHovered ? 'bold 12px Inter' : '11px Inter';
-        ctx.fillStyle = isHovered ? '#ffffff' : '#94a3b8';
+        // Arrow head
+        if (isHighlighted) {
+          const angle = Math.atan2(tgt.y - src.y, tgt.x - src.x);
+          const arrowLen = 8;
+          const midX = (src.x + tgt.x) / 2;
+          const midY = (src.y + tgt.y) / 2;
+          ctx.beginPath();
+          ctx.moveTo(midX + Math.cos(angle) * arrowLen, midY + Math.sin(angle) * arrowLen);
+          ctx.lineTo(midX + Math.cos(angle + 2.5) * arrowLen * 0.6, midY + Math.sin(angle + 2.5) * arrowLen * 0.6);
+          ctx.lineTo(midX + Math.cos(angle - 2.5) * arrowLen * 0.6, midY + Math.sin(angle - 2.5) * arrowLen * 0.6);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.6)';
+          ctx.fill();
+        }
+      }
+
+      // Draw nodes
+      for (const node of simNodes) {
+        const isHov = hovered?.id === node.id;
+        const isTask = node.type === 'task';
+        const isDiagram = node.type === 'diagram';
+        const isMissing = node.status === 'missing';
+        const isDone = node.status === 'done';
+        const radius = isHov ? 16 : 11;
+
+        // Outer glow
+        if (isHov) {
+          ctx.beginPath();
+          ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2);
+          const glowColor = isDiagram ? 'rgba(168, 85, 247, 0.2)' : (isTask ? 'rgba(6, 182, 212, 0.15)' : 'rgba(139, 92, 246, 0.15)');
+          ctx.fillStyle = glowColor;
+          ctx.fill();
+        }
+
+        // Node circle
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
+
+        let nodeColor: string;
+        if (isMissing) {
+          nodeColor = '#334155';
+        } else if (isDiagram) {
+          nodeColor = '#a855f7';
+        } else if (isTask && isDone) {
+          nodeColor = '#10b981';
+        } else if (isTask) {
+          nodeColor = '#06b6d4';
+        } else {
+          nodeColor = '#8b5cf6';
+        }
+
+        // Gradient fill for the node
+        const grad = ctx.createRadialGradient(node.x - radius * 0.3, node.y - radius * 0.3, 0, node.x, node.y, radius);
+        grad.addColorStop(0, lighten(nodeColor, 30));
+        grad.addColorStop(1, nodeColor);
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Border ring
+        ctx.strokeStyle = isHov ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.4)';
+        ctx.lineWidth = isHov ? 2.5 : 1.5;
+        ctx.stroke();
+
+        // Label
+        ctx.font = isHov ? 'bold 12px Inter, sans-serif' : '10px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(node.title, node.x, node.y + radius + 14);
-      });
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = isHov ? '#ffffff' : 'rgba(148, 163, 184, 0.85)';
+
+        // Text shadow for readability
+        if (isHov) {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+          ctx.shadowBlur = 4;
+        }
+        ctx.fillText(node.title.length > 24 ? node.title.substring(0, 22) + '…' : node.title, node.x, node.y + radius + 6);
+        ctx.shadowBlur = 0;
+
+        // Type badge
+        if (isHov) {
+          const badge = isDiagram ? '🎨 Diagram' : (isTask ? '⚡ Task' : '📄 Note');
+          ctx.font = '9px Inter, sans-serif';
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
+          ctx.fillText(badge, node.x, node.y + radius + 22);
+        }
+      }
 
       ctx.restore();
-      animFrameRef.current = requestAnimationFrame(runSim);
+      ctx.restore();
+
+      animFrameRef.current = requestAnimationFrame(tick);
     };
 
-    runSim();
+    tick();
 
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
     };
-  }, [nodes, links, zoom, hoveredNode]);
+  }, [nodes, links]); // Only re-init on data changes, NOT on hover/zoom
 
-  // Handle Mouse Hover & Click
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // Helper: lighten a hex color
+  function lighten(hex: string, percent: number): string {
+    const num = parseInt(hex.replace('#', ''), 16);
+    const r = Math.min(255, (num >> 16) + percent);
+    const g = Math.min(255, ((num >> 8) & 0x00FF) + percent);
+    const b = Math.min(255, (num & 0x0000FF) + percent);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  // Convert screen coords to simulation coords
+  const screenToSim = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const mx = (e.clientX - rect.left) / zoom;
-    const my = (e.clientY - rect.top) / zoom;
+    return {
+      x: (clientX - rect.left - panRef.current.x) / zoomRef.current,
+      y: (clientY - rect.top - panRef.current.y) / zoomRef.current,
+    };
+  }, []);
 
+  const findNodeAt = useCallback((sx: number, sy: number): SimNode | null => {
+    // Search in reverse so top-drawn nodes are hit first
+    for (let i = simNodesRef.current.length - 1; i >= 0; i--) {
+      const n = simNodesRef.current[i];
+      const dist = Math.sqrt((n.x - sx) ** 2 + (n.y - sy) ** 2);
+      if (dist <= 18) return n;
+    }
+    return null;
+  }, []);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { x, y } = screenToSim(e.clientX, e.clientY);
+
+    // If dragging a node
     if (isDraggingRef.current && dragNodeRef.current) {
-      dragNodeRef.current.x = mx;
-      dragNodeRef.current.y = my;
+      dragNodeRef.current.x = x;
+      dragNodeRef.current.y = y;
+      dragNodeRef.current.vx = 0;
+      dragNodeRef.current.vy = 0;
       return;
     }
 
-    const found = simNodesRef.current.find((n) => {
-      const dist = Math.sqrt((n.x - mx) ** 2 + (n.y - my) ** 2);
-      return dist <= 16;
-    });
+    // If panning
+    if (isPanningRef.current) {
+      const dx = e.clientX - panStartRef.current.x;
+      const dy = e.clientY - panStartRef.current.y;
+      const newPan = {
+        x: panStartRef.current.panX + dx,
+        y: panStartRef.current.panY + dy,
+      };
+      panRef.current = newPan;
+      setPan(newPan);
+      return;
+    }
 
-    setHoveredNode(found || null);
-  };
+    // Hover detection
+    const found = findNodeAt(x, y);
+    if (found !== hoveredNodeRef.current) {
+      hoveredNodeRef.current = found;
+      setHoveredNodeState(found);
+      const canvas = canvasRef.current;
+      if (canvas) canvas.style.cursor = found ? 'pointer' : 'grab';
+    }
+  }, [screenToSim, findNodeAt]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (hoveredNode) {
-      const node = simNodesRef.current.find((n) => n.id === hoveredNode.id);
-      if (node) {
-        isDraggingRef.current = true;
-        dragNodeRef.current = node;
+  const handleMouseDown = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { x, y } = screenToSim(e.clientX, e.clientY);
+    mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
+
+    const found = findNodeAt(x, y);
+    if (found) {
+      isDraggingRef.current = true;
+      dragNodeRef.current = found;
+      found.pinned = true;
+      found.vx = 0;
+      found.vy = 0;
+      const canvas = canvasRef.current;
+      if (canvas) canvas.style.cursor = 'grabbing';
+    } else {
+      // Start panning
+      isPanningRef.current = true;
+      panStartRef.current = { x: e.clientX, y: e.clientY, panX: panRef.current.x, panY: panRef.current.y };
+      const canvas = canvasRef.current;
+      if (canvas) canvas.style.cursor = 'grabbing';
+    }
+  }, [screenToSim, findNodeAt]);
+
+  const handleMouseUp = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    // Detect click (not drag) on a node
+    if (dragNodeRef.current && mouseDownPosRef.current) {
+      const dx = e.clientX - mouseDownPosRef.current.x;
+      const dy = e.clientY - mouseDownPosRef.current.y;
+      const moved = Math.sqrt(dx * dx + dy * dy);
+
+      if (moved < 5 && dragNodeRef.current.status !== 'missing') {
+        // This was a click, not a drag — navigate
+        onSelectNode(dragNodeRef.current.filename);
       }
     }
-  };
 
-  const handleMouseUp = () => {
+    if (dragNodeRef.current) {
+      dragNodeRef.current.pinned = false;
+    }
     isDraggingRef.current = false;
     dragNodeRef.current = null;
-  };
+    isPanningRef.current = false;
+    mouseDownPosRef.current = null;
 
-  const handleClick = () => {
-    if (hoveredNode && hoveredNode.status !== 'missing') {
-      onSelectNode(hoveredNode.filename);
-    }
-  };
+    const canvas = canvasRef.current;
+    if (canvas) canvas.style.cursor = hoveredNodeRef.current ? 'pointer' : 'grab';
+  }, [onSelectNode]);
+
+  const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? -0.08 : 0.08;
+    setZoom(z => {
+      const newZ = Math.max(0.3, Math.min(2.5, z + delta));
+      zoomRef.current = newZ;
+      return newZ;
+    });
+  }, []);
 
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950/95 overflow-hidden p-6 relative">
-      {/* Header Controls */}
+      {/* Header */}
       <div className="flex items-center justify-between mb-4 z-10">
         <div>
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
             <Network className="w-5 h-5 text-emerald-400" />
-            Interactive Network Graph
+            Network Graph
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Visual map of all vault notes & tasks connected by <code className="text-emerald-300">[[WikiLinks]]</code>.
+            Drag nodes to rearrange • Click to open • Scroll to zoom • Drag canvas to pan
           </p>
         </div>
 
         <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 p-1.5 rounded-xl">
           <button
-            onClick={() => setZoom((z) => Math.min(z + 0.2, 2))}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+            onClick={() => { const z = Math.min(zoomRef.current + 0.2, 2.5); zoomRef.current = z; setZoom(z); }}
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
             title="Zoom In"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
+          <span className="text-xs text-slate-500 font-mono min-w-[3ch] text-center">{Math.round(zoom * 100)}%</span>
           <button
-            onClick={() => setZoom((z) => Math.max(z - 0.2, 0.5))}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
+            onClick={() => { const z = Math.max(zoomRef.current - 0.2, 0.3); zoomRef.current = z; setZoom(z); }}
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
             title="Zoom Out"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
+          <div className="w-px h-4 bg-slate-800"></div>
           <button
-            onClick={() => setZoom(1)}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
-            title="Reset Zoom"
+            onClick={() => { zoomRef.current = 1; setZoom(1); panRef.current = { x: 0, y: 0 }; setPan({ x: 0, y: 0 }); }}
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            title="Reset View"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Canvas Viewport */}
-      <div className="flex-1 rounded-2xl border border-slate-800/80 bg-slate-900/40 glass-panel relative overflow-hidden flex items-center justify-center">
+      {/* Canvas */}
+      <div
+        ref={containerRef}
+        className="flex-1 rounded-2xl border border-slate-800/80 bg-slate-900/30 overflow-hidden relative"
+      >
         <canvas
           ref={canvasRef}
-          width={900}
-          height={600}
           onMouseMove={handleMouseMove}
           onMouseDown={handleMouseDown}
           onMouseUp={handleMouseUp}
-          onClick={handleClick}
-          className="cursor-pointer max-w-full max-h-full"
+          onMouseLeave={() => {
+            if (dragNodeRef.current) dragNodeRef.current.pinned = false;
+            isDraggingRef.current = false;
+            dragNodeRef.current = null;
+            isPanningRef.current = false;
+            hoveredNodeRef.current = null;
+            setHoveredNodeState(null);
+          }}
+          onWheel={handleWheel}
+          style={{ width: '100%', height: '100%', cursor: 'grab' }}
         />
 
-        {/* Floating Graph Legend */}
-        <div className="absolute bottom-4 left-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl backdrop-blur-md text-xs space-y-1.5 pointer-events-none">
+        {/* Legend */}
+        <div className="absolute bottom-4 left-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl backdrop-blur-md text-[11px] space-y-1.5 pointer-events-none">
           <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-purple-500 shadow-sm shadow-purple-500/50"></span>
-            <span className="text-slate-300 font-medium">Notes</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shadow-sm shadow-purple-500/50"></span>
+            <span className="text-slate-400">Notes</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-cyan-400 shadow-sm shadow-cyan-400/50"></span>
-            <span className="text-slate-300 font-medium">Tasks (In Progress / Todo)</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-purple-400 shadow-sm shadow-violet-500/50"></span>
+            <span className="text-slate-400">Diagrams & Whiteboards</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50"></span>
-            <span className="text-slate-300 font-medium">Tasks (Done)</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-sm shadow-cyan-400/50"></span>
+            <span className="text-slate-400">Tasks (Active)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50"></span>
+            <span className="text-slate-400">Tasks (Done)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+            <span className="text-slate-400">Unlinked / Missing</span>
           </div>
         </div>
 
         {/* Hover Tooltip */}
-        {hoveredNode && (
-          <div className="absolute top-4 right-4 p-4 bg-slate-950/90 border border-purple-500/40 rounded-xl shadow-2xl backdrop-blur-md text-xs space-y-2 pointer-events-none max-w-xs animate-fade-in">
-            <div className="flex items-center gap-2 font-bold text-white">
-              <Info className="w-4 h-4 text-purple-400" />
-              {hoveredNode.title}
+        {hoveredNodeState && (
+          <div className="absolute top-4 right-4 p-3 bg-slate-950/95 border border-purple-500/30 rounded-xl shadow-2xl backdrop-blur-md text-xs space-y-1.5 pointer-events-none animate-fade-in max-w-[220px]">
+            <div className="font-semibold text-white flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 text-purple-400" />
+              {hoveredNodeState.title}
             </div>
-            <p className="text-slate-400 font-mono text-[10px]">{hoveredNode.filename}</p>
-            <div className="flex gap-2">
-              <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 font-mono">
-                {hoveredNode.type}
+            <p className="text-slate-500 font-mono text-[10px]">{hoveredNodeState.filename}</p>
+            <div className="flex gap-1.5">
+              <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 font-mono text-[10px]">
+                {hoveredNodeState.type}
               </span>
-              <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
-                {hoveredNode.status}
+              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">
+                {hoveredNodeState.status}
               </span>
             </div>
-            <p className="text-cyan-400 text-[11px] pt-1">Click node to open file →</p>
+            <p className="text-cyan-400/70 text-[10px] pt-0.5">Click to open →</p>
           </div>
         )}
       </div>

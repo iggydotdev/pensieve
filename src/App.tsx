@@ -14,6 +14,7 @@ import { Sidebar, ViewMode } from './components/Sidebar';
 import { VaultExplorer } from './components/VaultExplorer';
 import { NoteEditor } from './components/NoteEditor';
 import { KanbanBoard } from './components/KanbanBoard';
+import { DiagramEditor } from './components/DiagramEditor';
 import { GraphView } from './components/GraphView';
 import { GitAudit } from './components/GitAudit';
 
@@ -22,6 +23,9 @@ export const App: React.FC = () => {
   const [notes, setNotes] = useState<NoteMetadata[]>([]);
   const [activeFilename, setActiveFilename] = useState<string | null>('welcome.md');
   const [activeNote, setActiveNote] = useState<NoteFile | null>(null);
+
+  const [activeDiagramFilename, setActiveDiagramFilename] = useState<string | null>(null);
+  const [activeDiagram, setActiveDiagram] = useState<NoteFile | null>(null);
 
   const [graphData, setGraphData] = useState<{ nodes: GraphNode[]; links: GraphLink[] }>({
     nodes: [],
@@ -47,16 +51,22 @@ export const App: React.FC = () => {
       setGitStatus(status);
       setGitCommits(log);
 
-      // If no active note is selected, pick the first one
+      // Default selections
       if (!activeFilename && vaultList.length > 0) {
-        setActiveFilename(vaultList[0].filename);
+        const firstNote = vaultList.find((n) => n.type !== 'diagram') || vaultList[0];
+        setActiveFilename(firstNote.filename);
+      }
+
+      const diagramsList = vaultList.filter((n) => n.type === 'diagram');
+      if (!activeDiagramFilename && diagramsList.length > 0) {
+        setActiveDiagramFilename(diagramsList[0].filename);
       }
     } catch (err) {
       console.error('Error loading vault data:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [activeFilename]);
+  }, [activeFilename, activeDiagramFilename]);
 
   useEffect(() => {
     loadVaultData();
@@ -75,19 +85,47 @@ export const App: React.FC = () => {
       });
   }, [activeFilename]);
 
+  // Fetch full details of active diagram when selection changes
+  useEffect(() => {
+    if (!activeDiagramFilename) return;
+
+    fetchNote(activeDiagramFilename)
+      .then((diagramData) => {
+        setActiveDiagram(diagramData);
+      })
+      .catch((err) => {
+        console.error(`Failed to fetch diagram ${activeDiagramFilename}:`, err);
+      });
+  }, [activeDiagramFilename]);
+
   const handleSelectNote = (filename: string) => {
     const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
-    setActiveFilename(clean);
-    setActiveView('vault');
+    const targetMeta = notes.find((n) => n.filename === clean);
+
+    if (targetMeta?.type === 'diagram') {
+      setActiveDiagramFilename(clean);
+      setActiveView('diagrams');
+    } else {
+      setActiveFilename(clean);
+      setActiveView('vault');
+    }
+  };
+
+  const handleSelectDiagram = (filename: string) => {
+    const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
+    setActiveDiagramFilename(clean);
+    setActiveView('diagrams');
   };
 
   const handleSaveNote = async (filename: string, payload: any) => {
     await saveNote(filename, payload);
-    // Reload full vault index and git log
     await loadVaultData();
-    // Reload open note
     const updatedNote = await fetchNote(filename);
-    setActiveNote(updatedNote);
+    if (updatedNote?.type === 'diagram') {
+      setActiveDiagram(updatedNote);
+    } else {
+      setActiveNote(updatedNote);
+    }
   };
 
   const handleDeleteNote = async (filename: string) => {
@@ -96,7 +134,30 @@ export const App: React.FC = () => {
       setActiveFilename(null);
       setActiveNote(null);
     }
+    if (activeDiagramFilename === filename) {
+      setActiveDiagramFilename(null);
+      setActiveDiagram(null);
+    }
     await loadVaultData();
+  };
+
+  const handleCreateDiagram = async () => {
+    const timeId = Math.floor(Math.random() * 1000);
+    const newFilename = `diagram-new-${timeId}.md`;
+    const defaultTitle = `New Whiteboard ${timeId}`;
+
+    await saveNote(newFilename, {
+      title: defaultTitle,
+      type: 'diagram',
+      status: 'active',
+      tags: ['diagram', 'whiteboard'],
+      keywords: [],
+      content: `\`\`\`json\n{}\n\`\`\``,
+    });
+
+    await loadVaultData();
+    setActiveDiagramFilename(newFilename);
+    setActiveView('diagrams');
   };
 
   const handleQuickCreate = async (type: 'note' | 'task') => {
@@ -136,6 +197,9 @@ export const App: React.FC = () => {
 
   const noteCount = notes.filter((n) => n.type === 'note').length;
   const taskCount = notes.filter((n) => n.type === 'task').length;
+  const diagramCount = notes.filter((n) => n.type === 'diagram').length;
+
+  const diagramsList = notes.filter((n) => n.type === 'diagram');
 
   if (isLoading) {
     return (
@@ -165,6 +229,7 @@ export const App: React.FC = () => {
           setActiveView={setActiveView}
           noteCount={noteCount}
           taskCount={taskCount}
+          diagramCount={diagramCount}
         />
 
         {/* View Router */}
@@ -198,6 +263,19 @@ export const App: React.FC = () => {
             onUpdateTaskStatus={handleUpdateTaskStatus}
             onNavigateToNote={handleSelectNote}
             onQuickCreateTask={() => handleQuickCreate('task')}
+          />
+        )}
+
+        {activeView === 'diagrams' && (
+          <DiagramEditor
+            diagrams={diagramsList}
+            activeDiagram={activeDiagram}
+            allVaultNotes={notes}
+            onSelectDiagram={handleSelectDiagram}
+            onSaveDiagram={handleSaveNote}
+            onDeleteDiagram={handleDeleteNote}
+            onCreateDiagram={handleCreateDiagram}
+            onNavigateToNote={handleSelectNote}
           />
         )}
 

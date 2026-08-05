@@ -16,7 +16,7 @@ export async function fetchNote(filename: string): Promise<NoteFile> {
 
 export async function saveNote(filename: string, payload: {
   title?: string;
-  type?: 'note' | 'task';
+  type?: 'note' | 'task' | 'diagram';
   status?: string;
   tags?: string[];
   keywords?: string[];

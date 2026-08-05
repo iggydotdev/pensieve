@@ -1,7 +1,7 @@
 export interface NoteMetadata {
   filename: string;
   title: string;
-  type: 'note' | 'task';
+  type: 'note' | 'task' | 'diagram';
   status: string;
   createdAt?: string;
   updatedAt?: string;
@@ -23,7 +23,7 @@ export interface GraphNode {
   id: string;
   filename: string;
   title: string;
-  type: 'note' | 'task';
+  type: 'note' | 'task' | 'diagram';
   status: string;
   tags: string[];
   x?: number;

@@ -4,7 +4,7 @@ export interface GraphNode {
   id: string;
   filename: string;
   title: string;
-  type: 'note' | 'task';
+  type: 'note' | 'task' | 'diagram';
   status: string;
   tags: string[];
 }

@@ -6,7 +6,7 @@ import { gitAutoCommit } from './gitService';
 export interface NoteMetadata {
   filename: string;
   title: string;
-  type: 'note' | 'task';
+  type: 'note' | 'task' | 'diagram';
   status: string;
   createdAt?: string;
   updatedAt?: string;
@@ -72,11 +72,13 @@ export async function getAllVaultNotes(): Promise<NoteMetadata[]> {
       const explicitLinks: string[] = Array.isArray(data.links) ? data.links : [];
       const combinedLinks = Array.from(new Set([...explicitLinks, ...wikiLinks]));
 
+      const noteType = data.type === 'diagram' ? 'diagram' : (data.type === 'task' ? 'task' : 'note');
+
       notes.push({
         filename,
         title: data.title || filename.replace(/\.md$/, ''),
-        type: data.type === 'task' ? 'task' : 'note',
-        status: data.status || (data.type === 'task' ? 'todo' : 'active'),
+        type: noteType,
+        status: data.status || (noteType === 'task' ? 'todo' : 'active'),
         createdAt: data.createdAt || new Date().toISOString(),
         updatedAt: data.updatedAt || new Date().toISOString(),
         tags: Array.isArray(data.tags) ? data.tags : [],
@@ -119,11 +121,13 @@ export async function getVaultNote(filename: string): Promise<NoteFile | null> {
     ))
     .map(n => ({ filename: n.filename, title: n.title }));
 
+  const noteType = data.type === 'diagram' ? 'diagram' : (data.type === 'task' ? 'task' : 'note');
+
   return {
     filename: cleanFilename,
     title: data.title || cleanFilename.replace(/\.md$/, ''),
-    type: data.type === 'task' ? 'task' : 'note',
-    status: data.status || (data.type === 'task' ? 'todo' : 'active'),
+    type: noteType,
+    status: data.status || (noteType === 'task' ? 'todo' : 'active'),
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
     tags: Array.isArray(data.tags) ? data.tags : [],
@@ -140,7 +144,7 @@ export async function getVaultNote(filename: string): Promise<NoteFile | null> {
 
 export async function saveVaultNote(filename: string, payload: {
   title?: string;
-  type?: 'note' | 'task';
+  type?: 'note' | 'task' | 'diagram';
   status?: string;
   tags?: string[];
   keywords?: string[];

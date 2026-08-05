@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { NoteMetadata } from '../types';
-import { CheckSquare, Plus, Calendar, Tag, AlertCircle, Link2, Clock, CheckCircle2 } from 'lucide-react';
+import { CheckSquare, Plus, Calendar, Tag, AlertCircle, Link2, Clock, CheckCircle2, Mic, MicOff, Volume2 } from 'lucide-react';
+import { useDictation } from '../hooks/useDictation';
 
 interface KanbanBoardProps {
   tasks: NoteMetadata[];
@@ -24,6 +25,40 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   onQuickCreateTask,
 }) => {
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+  const [isDictatingTask, setIsDictatingTask] = useState(false);
+  const [dictatedTaskTitle, setDictatedTaskTitle] = useState('');
+
+  const {
+    isListening,
+    interimTranscript,
+    error: dictationError,
+    isSupported: isDictationSupported,
+    toggleListening,
+    stopListening,
+  } = useDictation({
+    onResult: (text, isFinal) => {
+      if (isFinal && text && isDictatingTask) {
+        setDictatedTaskTitle((prev) => (prev ? `${prev} ${text}` : text));
+      }
+    },
+  });
+
+  const handleStartDictateTask = () => {
+    setIsDictatingTask(true);
+    setDictatedTaskTitle('');
+    toggleListening();
+  };
+
+  const handleStopDictateTask = () => {
+    stopListening();
+    setIsDictatingTask(false);
+  };
+
+  const handleCancelDictateTask = () => {
+    stopListening();
+    setIsDictatingTask(false);
+    setDictatedTaskTitle('');
+  };
 
   const handleDragEnd = async (result: DropResult) => {
     const { destination, source, draggableId } = result;
@@ -73,14 +108,75 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onQuickCreateTask}
-          className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white font-medium text-xs rounded-xl shadow-lg transition-all active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          Create Task File
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Dictate Task Button */}
+          {isDictationSupported && !isDictatingTask && (
+            <button
+              onClick={handleStartDictateTask}
+              className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-medium text-xs rounded-xl shadow transition-all"
+              title="Dictate a new task title"
+            >
+              <Mic className="w-4 h-4 text-purple-400" />
+              Dictate Task
+            </button>
+          )}
+
+          <button
+            onClick={onQuickCreateTask}
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white font-medium text-xs rounded-xl shadow-lg transition-all active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            Create Task File
+          </button>
+        </div>
       </div>
+
+      {/* Dictation Recording Banner */}
+      {isDictatingTask && (
+        <div className="mb-4 p-3 rounded-xl border border-red-500/30 bg-red-950/30 flex items-center gap-3 animate-fade-in">
+          <Volume2 className="w-4 h-4 text-red-400 animate-pulse shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="text-xs font-semibold text-red-300">DICTATING TASK</span>
+              {isListening && <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse"></span>}
+            </div>
+            <p className="text-sm text-white truncate">
+              {dictatedTaskTitle || interimTranscript || <span className="text-slate-400 italic">Speak your task title...</span>}
+            </p>
+            {interimTranscript && dictatedTaskTitle && (
+              <p className="text-xs text-slate-400 italic mt-0.5 truncate">{interimTranscript}</p>
+            )}
+            {dictationError && (
+              <p className="text-xs text-amber-400 mt-0.5">⚠ {dictationError}</p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {isListening ? (
+              <button
+                onClick={handleStopDictateTask}
+                className="flex items-center gap-1 px-3 py-1.5 bg-red-500/20 text-red-300 rounded-lg border border-red-500/30 hover:bg-red-500/30 text-xs font-semibold transition-colors"
+              >
+                <MicOff className="w-3.5 h-3.5" />
+                Done
+              </button>
+            ) : (
+              <button
+                onClick={() => toggleListening()}
+                className="flex items-center gap-1 px-3 py-1.5 bg-purple-500/20 text-purple-300 rounded-lg border border-purple-500/30 hover:bg-purple-500/30 text-xs font-semibold transition-colors"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                Resume
+              </button>
+            )}
+            <button
+              onClick={handleCancelDictateTask}
+              className="px-2 py-1.5 text-slate-400 hover:text-white text-xs rounded-lg hover:bg-slate-800 transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Columns Grid */}
       <DragDropContext onDragEnd={handleDragEnd}>
