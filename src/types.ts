@@ -1,7 +1,7 @@
 export interface NoteMetadata {
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'diagram';
+  type: 'note' | 'task' | 'chat';
   status: string;
   createdAt?: string;
   updatedAt?: string;
@@ -11,6 +11,7 @@ export interface NoteMetadata {
   wikiLinks: string[];
   priority?: string;
   due?: string;
+  model?: string;
 }
 
 export interface NoteFile extends NoteMetadata {
@@ -23,7 +24,7 @@ export interface GraphNode {
   id: string;
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'diagram';
+  type: 'note' | 'task' | 'chat';
   status: string;
   tags: string[];
   x?: number;
@@ -53,4 +54,30 @@ export interface GitStatus {
   currentBranch?: string;
   ahead?: number;
   behind?: number;
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  timestamp?: string;
+}
+
+export interface MemoryIndex {
+  stats: {
+    totalNotes: number;
+    totalTasks: number;
+    activeTasks: number;
+    totalChats: number;
+    generatedAt: string;
+  };
+  systemPersona: string;
+  recentNotes: Array<{ filename: string; title: string; summary: string; tags: string[] }>;
+  activeTasks: Array<{ filename: string; title: string; status: string; priority?: string; due?: string }>;
+  topLinkedNotes: Array<{ filename: string; title: string; linkCount: number }>;
+}
+
+export interface OllamaModel {
+  name: string;
+  size: number;
+  modified_at: string;
 }

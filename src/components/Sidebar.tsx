@@ -1,14 +1,14 @@
 import React from 'react';
-import { FileText, Trello, Network, History, FolderKanban, Shapes } from 'lucide-react';
+import { FileText, Trello, Network, History, FolderKanban, Sparkles } from 'lucide-react';
 
-export type ViewMode = 'vault' | 'kanban' | 'diagrams' | 'graph' | 'git';
+export type ViewMode = 'vault' | 'kanban' | 'graph' | 'git' | 'agent';
 
 interface SidebarProps {
   activeView: ViewMode;
   setActiveView: (view: ViewMode) => void;
   noteCount: number;
   taskCount: number;
-  diagramCount: number;
+  chatCount: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -16,7 +16,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setActiveView,
   noteCount,
   taskCount,
-  diagramCount,
+  chatCount,
 }) => {
   const navItems = [
     {
@@ -34,11 +34,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       color: 'text-cyan-400',
     },
     {
-      id: 'diagrams' as ViewMode,
-      label: 'Diagrams & Whiteboards',
-      icon: Shapes,
-      badge: diagramCount,
-      color: 'text-violet-400',
+      id: 'agent' as ViewMode,
+      label: 'Agent Sessions',
+      icon: Sparkles,
+      badge: chatCount,
+      color: 'text-indigo-400',
     },
     {
       id: 'graph' as ViewMode,

@@ -14,6 +14,13 @@ import {
   getGitLog,
   gitManualCheckpoint,
 } from './gitService';
+import {
+  fetchOllamaModels,
+  buildMemoryIndex,
+  getStoredMemoryIndex,
+  sendOllamaChatMessage,
+  saveChatToVault,
+} from './agentService';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -100,6 +107,57 @@ app.post('/api/git/checkpoint', async (req, res) => {
     const message = req.body.message;
     const result = await gitManualCheckpoint(message);
     res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Ollama Agent API
+app.get('/api/agent/models', async (req, res) => {
+  try {
+    const status = await fetchOllamaModels();
+    res.json(status);
+  } catch (err: any) {
+    res.status(500).json({ available: false, error: err.message, models: [] });
+  }
+});
+
+app.get('/api/agent/index', async (req, res) => {
+  try {
+    let index = await getStoredMemoryIndex();
+    if (!index) {
+      index = await buildMemoryIndex();
+    }
+    res.json(index);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/agent/index', async (req, res) => {
+  try {
+    const { persona, limit } = req.body || {};
+    const index = await buildMemoryIndex(persona, limit);
+    res.json({ success: true, index });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/agent/chat', async (req, res) => {
+  try {
+    const result = await sendOllamaChatMessage(req.body);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/agent/sessions', async (req, res) => {
+  try {
+    const { filename, messages, model } = req.body;
+    const result = await saveChatToVault(filename, messages, model);
+    res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

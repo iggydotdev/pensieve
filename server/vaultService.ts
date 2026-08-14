@@ -6,7 +6,7 @@ import { gitAutoCommit } from './gitService';
 export interface NoteMetadata {
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'diagram';
+  type: 'note' | 'task' | 'diagram' | 'chat';
   status: string;
   createdAt?: string;
   updatedAt?: string;

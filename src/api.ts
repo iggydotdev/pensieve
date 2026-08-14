@@ -1,4 +1,4 @@
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel } from './types';
 
 const API_BASE = '/api';
 
@@ -16,7 +16,7 @@ export async function fetchNote(filename: string): Promise<NoteFile> {
 
 export async function saveNote(filename: string, payload: {
   title?: string;
-  type?: 'note' | 'task' | 'diagram';
+  type?: 'note' | 'task' | 'chat';
   status?: string;
   tags?: string[];
   keywords?: string[];
@@ -66,5 +66,43 @@ export async function createCheckpoint(message?: string) {
     body: JSON.stringify({ message }),
   });
   if (!res.ok) throw new Error('Failed to create checkpoint');
+  return res.json();
+}
+
+// Agent API
+export async function fetchOllamaModels(): Promise<{ available: boolean; error?: string; models: OllamaModel[] }> {
+  const res = await fetch(`${API_BASE}/agent/models`);
+  if (!res.ok) return { available: false, error: 'Failed to query Ollama API', models: [] };
+  return res.json();
+}
+
+export async function fetchMemoryIndex(): Promise<MemoryIndex> {
+  const res = await fetch(`${API_BASE}/agent/index`);
+  if (!res.ok) throw new Error('Failed to fetch memory index');
+  return res.json();
+}
+
+export async function rebuildMemoryIndex(persona?: string, limit?: number): Promise<{ success: boolean; index: MemoryIndex }> {
+  const res = await fetch(`${API_BASE}/agent/index`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ persona, limit }),
+  });
+  if (!res.ok) throw new Error('Failed to rebuild memory index');
+  return res.json();
+}
+
+export async function sendAgentChatMessage(payload: {
+  model: string;
+  messages: ChatMessage[];
+  systemPersona?: string;
+  sessionFilename?: string;
+}): Promise<{ success: boolean; message?: ChatMessage; sessionFilename?: string; error?: string }> {
+  const res = await fetch(`${API_BASE}/agent/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to communicate with agent');
   return res.json();
 }

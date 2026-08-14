@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Brain, GitCommit, GitBranch, RefreshCw, Plus, Search, ShieldCheck } from 'lucide-react';
+import { Brain, GitCommit, GitBranch, RefreshCw, Plus, Search, ShieldCheck, Sparkles } from 'lucide-react';
 import { createCheckpoint } from '../api';
 
 interface HeaderProps {
   gitStatus: any;
   onRefresh: () => void;
   onQuickCreate: (type: 'note' | 'task') => void;
+  onToggleAgentDrawer: () => void;
   searchTerm: string;
   setSearchTerm: (term: string) => void;
 }
@@ -14,6 +15,7 @@ export const Header: React.FC<HeaderProps> = ({
   gitStatus,
   onRefresh,
   onQuickCreate,
+  onToggleAgentDrawer,
   searchTerm,
   setSearchTerm,
 }) => {
@@ -114,6 +116,16 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Plus className="w-3.5 h-3.5 text-cyan-400" />
           Task
+        </button>
+
+        {/* AI Assistant Drawer Trigger */}
+        <button
+          onClick={onToggleAgentDrawer}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 rounded-lg text-xs font-medium border border-purple-500/30 transition-colors shadow-sm"
+          title="Toggle Slide-out AI Assistant Drawer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+          AI Assistant
         </button>
 
         {/* Manual Git Checkpoint Button */}

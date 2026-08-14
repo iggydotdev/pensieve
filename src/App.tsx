@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel } from './types';
 import {
   fetchVault,
   fetchNote,
@@ -8,24 +8,24 @@ import {
   fetchGraph,
   fetchGitStatus,
   fetchGitLog,
+  fetchOllamaModels,
+  fetchMemoryIndex,
 } from './api';
 import { Header } from './components/Header';
 import { Sidebar, ViewMode } from './components/Sidebar';
 import { VaultExplorer } from './components/VaultExplorer';
 import { NoteEditor } from './components/NoteEditor';
 import { KanbanBoard } from './components/KanbanBoard';
-import { DiagramEditor } from './components/DiagramEditor';
 import { GraphView } from './components/GraphView';
 import { GitAudit } from './components/GitAudit';
+import { AgentDrawer } from './components/AgentDrawer';
+import { AgentChatView } from './components/AgentChatView';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<ViewMode>('vault');
   const [notes, setNotes] = useState<NoteMetadata[]>([]);
   const [activeFilename, setActiveFilename] = useState<string | null>('welcome.md');
   const [activeNote, setActiveNote] = useState<NoteFile | null>(null);
-
-  const [activeDiagramFilename, setActiveDiagramFilename] = useState<string | null>(null);
-  const [activeDiagram, setActiveDiagram] = useState<NoteFile | null>(null);
 
   const [graphData, setGraphData] = useState<{ nodes: GraphNode[]; links: GraphLink[] }>({
     nodes: [],
@@ -36,37 +36,42 @@ export const App: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load vault list and git status
+  // Agent & Ollama state
+  const [isAgentDrawerOpen, setIsAgentDrawerOpen] = useState(false);
+  const [ollamaStatus, setOllamaStatus] = useState<{ available: boolean; error?: string; models: OllamaModel[] }>({
+    available: false,
+    models: [],
+  });
+  const [memoryIndex, setMemoryIndex] = useState<MemoryIndex | null>(null);
+
+  // Load vault list, graph, git status, and Ollama agent status
   const loadVaultData = useCallback(async () => {
     try {
-      const [vaultList, graph, status, log] = await Promise.all([
+      const [vaultList, graph, status, log, ollama, memIndex] = await Promise.all([
         fetchVault(),
         fetchGraph(),
         fetchGitStatus(),
         fetchGitLog(40),
+        fetchOllamaModels().catch(() => ({ available: false, models: [] })),
+        fetchMemoryIndex().catch(() => null),
       ]);
 
       setNotes(vaultList);
       setGraphData(graph);
       setGitStatus(status);
       setGitCommits(log);
+      setOllamaStatus(ollama);
+      setMemoryIndex(memIndex);
 
-      // Default selections
       if (!activeFilename && vaultList.length > 0) {
-        const firstNote = vaultList.find((n) => n.type !== 'diagram') || vaultList[0];
-        setActiveFilename(firstNote.filename);
-      }
-
-      const diagramsList = vaultList.filter((n) => n.type === 'diagram');
-      if (!activeDiagramFilename && diagramsList.length > 0) {
-        setActiveDiagramFilename(diagramsList[0].filename);
+        setActiveFilename(vaultList[0].filename);
       }
     } catch (err) {
       console.error('Error loading vault data:', err);
     } finally {
       setIsLoading(false);
     }
-  }, [activeFilename, activeDiagramFilename]);
+  }, [activeFilename]);
 
   useEffect(() => {
     loadVaultData();
@@ -85,47 +90,17 @@ export const App: React.FC = () => {
       });
   }, [activeFilename]);
 
-  // Fetch full details of active diagram when selection changes
-  useEffect(() => {
-    if (!activeDiagramFilename) return;
-
-    fetchNote(activeDiagramFilename)
-      .then((diagramData) => {
-        setActiveDiagram(diagramData);
-      })
-      .catch((err) => {
-        console.error(`Failed to fetch diagram ${activeDiagramFilename}:`, err);
-      });
-  }, [activeDiagramFilename]);
-
   const handleSelectNote = (filename: string) => {
     const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
-    const targetMeta = notes.find((n) => n.filename === clean);
-
-    if (targetMeta?.type === 'diagram') {
-      setActiveDiagramFilename(clean);
-      setActiveView('diagrams');
-    } else {
-      setActiveFilename(clean);
-      setActiveView('vault');
-    }
-  };
-
-  const handleSelectDiagram = (filename: string) => {
-    const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
-    setActiveDiagramFilename(clean);
-    setActiveView('diagrams');
+    setActiveFilename(clean);
+    setActiveView('vault');
   };
 
   const handleSaveNote = async (filename: string, payload: any) => {
     await saveNote(filename, payload);
     await loadVaultData();
     const updatedNote = await fetchNote(filename);
-    if (updatedNote?.type === 'diagram') {
-      setActiveDiagram(updatedNote);
-    } else {
-      setActiveNote(updatedNote);
-    }
+    setActiveNote(updatedNote);
   };
 
   const handleDeleteNote = async (filename: string) => {
@@ -134,30 +109,7 @@ export const App: React.FC = () => {
       setActiveFilename(null);
       setActiveNote(null);
     }
-    if (activeDiagramFilename === filename) {
-      setActiveDiagramFilename(null);
-      setActiveDiagram(null);
-    }
     await loadVaultData();
-  };
-
-  const handleCreateDiagram = async () => {
-    const timeId = Math.floor(Math.random() * 1000);
-    const newFilename = `diagram-new-${timeId}.md`;
-    const defaultTitle = `New Whiteboard ${timeId}`;
-
-    await saveNote(newFilename, {
-      title: defaultTitle,
-      type: 'diagram',
-      status: 'active',
-      tags: ['diagram', 'whiteboard'],
-      keywords: [],
-      content: `\`\`\`json\n{}\n\`\`\``,
-    });
-
-    await loadVaultData();
-    setActiveDiagramFilename(newFilename);
-    setActiveView('diagrams');
   };
 
   const handleQuickCreate = async (type: 'note' | 'task') => {
@@ -197,9 +149,7 @@ export const App: React.FC = () => {
 
   const noteCount = notes.filter((n) => n.type === 'note').length;
   const taskCount = notes.filter((n) => n.type === 'task').length;
-  const diagramCount = notes.filter((n) => n.type === 'diagram').length;
-
-  const diagramsList = notes.filter((n) => n.type === 'diagram');
+  const chatCount = notes.filter((n) => n.type === 'chat').length;
 
   if (isLoading) {
     return (
@@ -211,25 +161,26 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100 relative">
       {/* Top Header */}
       <Header
         gitStatus={gitStatus}
         onRefresh={loadVaultData}
         onQuickCreate={handleQuickCreate}
+        onToggleAgentDrawer={() => setIsAgentDrawerOpen(!isAgentDrawerOpen)}
         searchTerm={searchTerm}
         setSearchTerm={setSearchTerm}
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden relative">
         {/* Left Sidebar Navigation */}
         <Sidebar
           activeView={activeView}
           setActiveView={setActiveView}
           noteCount={noteCount}
           taskCount={taskCount}
-          diagramCount={diagramCount}
+          chatCount={chatCount}
         />
 
         {/* View Router */}
@@ -266,16 +217,13 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeView === 'diagrams' && (
-          <DiagramEditor
-            diagrams={diagramsList}
-            activeDiagram={activeDiagram}
-            allVaultNotes={notes}
-            onSelectDiagram={handleSelectDiagram}
-            onSaveDiagram={handleSaveNote}
-            onDeleteDiagram={handleDeleteNote}
-            onCreateDiagram={handleCreateDiagram}
+        {activeView === 'agent' && (
+          <AgentChatView
+            chatNotes={notes.filter((n) => n.type === 'chat')}
+            ollamaStatus={ollamaStatus}
+            memoryIndex={memoryIndex}
             onNavigateToNote={handleSelectNote}
+            onRefreshVault={loadVaultData}
           />
         )}
 
@@ -291,6 +239,16 @@ export const App: React.FC = () => {
           <GitAudit commits={gitCommits} onRefresh={loadVaultData} />
         )}
       </div>
+
+      {/* Slide-out AI Assistant Drawer */}
+      <AgentDrawer
+        isOpen={isAgentDrawerOpen}
+        onClose={() => setIsAgentDrawerOpen(false)}
+        ollamaStatus={ollamaStatus}
+        memoryIndex={memoryIndex}
+        onNavigateToNote={handleSelectNote}
+        onRefreshVault={loadVaultData}
+      />
     </div>
   );
 };

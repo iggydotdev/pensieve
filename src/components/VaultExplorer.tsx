@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NoteMetadata } from '../types';
-import { FileText, CheckSquare, Tag, Trash2, Calendar } from 'lucide-react';
+import { FileText, CheckSquare, Tag, Trash2, Calendar, MessageSquare } from 'lucide-react';
 
 interface VaultExplorerProps {
   notes: NoteMetadata[];
@@ -17,7 +17,7 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
   onDeleteNote,
   searchTerm,
 }) => {
-  const [filterType, setFilterType] = useState<'all' | 'note' | 'task'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'note' | 'task' | 'chat'>('all');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   // Gather unique tags
@@ -44,20 +44,20 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
     <div className="w-80 border-r border-slate-800 bg-slate-900/40 flex flex-col h-full shrink-0">
       {/* Category Tabs */}
       <div className="p-3 border-b border-slate-800 space-y-2">
-        <div className="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs font-medium">
+        <div className="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px] font-medium">
           <button
             onClick={() => setFilterType('all')}
-            className={`flex-1 py-1.5 rounded-md transition-all ${
+            className={`flex-1 py-1 rounded transition-all ${
               filterType === 'all'
                 ? 'bg-slate-800 text-white font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            All ({notes.length})
+            All
           </button>
           <button
             onClick={() => setFilterType('note')}
-            className={`flex-1 py-1.5 rounded-md transition-all ${
+            className={`flex-1 py-1 rounded transition-all ${
               filterType === 'note'
                 ? 'bg-slate-800 text-purple-300 font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
@@ -67,13 +67,23 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
           </button>
           <button
             onClick={() => setFilterType('task')}
-            className={`flex-1 py-1.5 rounded-md transition-all ${
+            className={`flex-1 py-1 rounded transition-all ${
               filterType === 'task'
                 ? 'bg-slate-800 text-cyan-300 font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             Tasks ({notes.filter(n => n.type === 'task').length})
+          </button>
+          <button
+            onClick={() => setFilterType('chat')}
+            className={`flex-1 py-1 rounded transition-all ${
+              filterType === 'chat'
+                ? 'bg-slate-800 text-indigo-300 font-semibold shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Chats ({notes.filter(n => n.type === 'chat').length})
           </button>
         </div>
 
@@ -134,7 +144,9 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 font-medium text-xs leading-snug">
-                    {isTask ? (
+                    {note.type === 'chat' ? (
+                      <MessageSquare className="w-4 h-4 text-indigo-400 shrink-0" />
+                    ) : note.type === 'task' ? (
                       <CheckSquare className="w-4 h-4 text-cyan-400 shrink-0" />
                     ) : (
                       <FileText className="w-4 h-4 text-purple-400 shrink-0" />

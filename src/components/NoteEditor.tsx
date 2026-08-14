@@ -29,7 +29,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onNavigateToNote,
 }) => {
   const [title, setTitle] = useState(note.title);
-  const [type, setType] = useState<'note' | 'task' | 'diagram'>(note.type);
+  const [type, setType] = useState<'note' | 'task' | 'chat'>(note.type);
   const [status, setStatus] = useState(note.status);
   const [tagsInput, setTagsInput] = useState(note.tags.join(', '));
   const [keywordsInput, setKeywordsInput] = useState(note.keywords.join(', '));
@@ -306,7 +306,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <select
             value={type}
             onChange={(e) => {
-              const newType = e.target.value as 'note' | 'task';
+              const newType = e.target.value as 'note' | 'task' | 'chat';
               setType(newType);
               if (newType === 'task' && !['todo', 'in_progress', 'done', 'backlog'].includes(status)) {
                 setStatus('todo');
@@ -316,6 +316,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           >
             <option value="note">note</option>
             <option value="task">task</option>
+            <option value="chat">chat</option>
           </select>
         </div>
 
