@@ -47,41 +47,37 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
         <div className="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px] font-medium">
           <button
             onClick={() => setFilterType('all')}
-            className={`flex-1 py-1 rounded transition-all ${
-              filterType === 'all'
+            className={`flex-1 py-1 rounded transition-all ${filterType === 'all'
                 ? 'bg-slate-800 text-white font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
-            }`}
+              }`}
           >
             All
           </button>
           <button
             onClick={() => setFilterType('note')}
-            className={`flex-1 py-1 rounded transition-all ${
-              filterType === 'note'
+            className={`flex-1 py-1 rounded transition-all ${filterType === 'note'
                 ? 'bg-slate-800 text-purple-300 font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
-            }`}
+              }`}
           >
             Notes ({notes.filter(n => n.type === 'note').length})
           </button>
           <button
             onClick={() => setFilterType('task')}
-            className={`flex-1 py-1 rounded transition-all ${
-              filterType === 'task'
+            className={`flex-1 py-1 rounded transition-all ${filterType === 'task'
                 ? 'bg-slate-800 text-cyan-300 font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
-            }`}
+              }`}
           >
             Tasks ({notes.filter(n => n.type === 'task').length})
           </button>
           <button
             onClick={() => setFilterType('chat')}
-            className={`flex-1 py-1 rounded transition-all ${
-              filterType === 'chat'
+            className={`flex-1 py-1 rounded transition-all ${filterType === 'chat'
                 ? 'bg-slate-800 text-indigo-300 font-semibold shadow'
                 : 'text-slate-400 hover:text-slate-200'
-            }`}
+              }`}
           >
             Chats ({notes.filter(n => n.type === 'chat').length})
           </button>
@@ -95,11 +91,10 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
             </span>
             <button
               onClick={() => setSelectedTag(null)}
-              className={`px-2 py-0.5 rounded-full shrink-0 ${
-                selectedTag === null
+              className={`px-2 py-0.5 rounded-full shrink-0 ${selectedTag === null
                   ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
                   : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
-              }`}
+                }`}
             >
               All Tags
             </button>
@@ -107,11 +102,10 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
               <button
                 key={tag}
                 onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
-                className={`px-2 py-0.5 rounded-full shrink-0 transition-colors ${
-                  selectedTag === tag
+                className={`px-2 py-0.5 rounded-full shrink-0 transition-colors ${selectedTag === tag
                     ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
                     : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
-                }`}
+                  }`}
               >
                 #{tag}
               </button>
@@ -136,11 +130,10 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
               <div
                 key={note.filename}
                 onClick={() => onSelectNote(note.filename)}
-                className={`group relative p-3 rounded-xl border transition-all cursor-pointer ${
-                  isSelected
+                className={`group relative p-3 rounded-xl border transition-all cursor-pointer ${isSelected
                     ? 'bg-slate-800/90 border-purple-500/50 text-white shadow-md'
                     : 'bg-slate-950/40 border-slate-800/80 text-slate-300 hover:bg-slate-800/40 hover:border-slate-700'
-                }`}
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 font-medium text-xs leading-snug">
@@ -173,15 +166,14 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
                 <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`px-1.5 py-0.2 rounded font-mono ${
-                        isTask
+                      className={`px-1.5 py-0.2 rounded font-mono ${isTask
                           ? note.status === 'done'
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : note.status === 'in_progress'
-                            ? 'bg-cyan-500/20 text-cyan-300'
-                            : 'bg-slate-800 text-slate-400'
+                              ? 'bg-cyan-500/20 text-cyan-300'
+                              : 'bg-slate-800 text-slate-400'
                           : 'bg-purple-500/10 text-purple-300'
-                      }`}
+                        }`}
                     >
                       {note.status || note.type}
                     </span>

@@ -70,11 +70,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => setActiveView(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-all ${
-                    isActive
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-all ${isActive
                       ? 'bg-slate-800 text-white shadow-sm border border-slate-700/60 font-semibold'
                       : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-2.5">
                     <Icon className={`w-4 h-4 ${item.color}`} />
@@ -82,11 +81,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                   {item.badge !== undefined && (
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        isActive
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isActive
                           ? 'bg-purple-500/20 text-purple-300'
                           : 'bg-slate-800 text-slate-400'
-                      }`}
+                        }`}
                     >
                       {item.badge}
                     </span>

@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { render, Text, Box, useInput, useApp } from 'ink';
-import SelectInput from 'ink-select-input';
 import TextInput from 'ink-text-input';
 import { getAllVaultNotes, getVaultNote, saveVaultNote } from '../server/vaultService';
 import { getGitStatus, getGitLog, gitManualCheckpoint } from '../server/gitService';
-import { sendOllamaChatMessage, fetchOllamaModels } from '../server/agentService';
+import { sendOllamaChatMessage } from '../server/agentService';
 import { NoteMetadata, NoteFile } from '../src/types';
 import { spawn } from 'child_process';
 import path from 'path';
@@ -26,11 +25,9 @@ const TuiApp = () => {
   const [chatMessages, setChatMessages] = useState<Array<{ role: string; content: string }>>([]);
   const [agentInput, setAgentInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [isPromptFocused, setIsPromptFocused] = useState(true);
   const [ollamaModel, setOllamaModel] = useState('gemma4:latest');
   const [statusMsg, setStatusMsg] = useState('');
-
-  // Kanban state
-  const [selectedTaskIndex, setSelectedTaskIndex] = useState(0);
 
   const reloadVault = async () => {
     try {
@@ -58,30 +55,50 @@ const TuiApp = () => {
     getVaultNote(selectedFilename).then((data) => setOpenNote(data));
   }, [selectedFilename]);
 
-  // Global Keyboard Shortcuts
+  // Global Keyboard Shortcuts (active when prompt isn't capturing or Esc is pressed)
   useInput((input, key) => {
-    if (input === 'q') {
-      exit();
+    if (key.escape) {
+      if (activeView === 'agent' && isPromptFocused) {
+        setIsPromptFocused(false);
+      } else {
+        setActiveView('vault');
+      }
+      return;
     }
-    if (input === 'v') setActiveView('vault');
-    if (input === 'k') setActiveView('kanban');
-    if (input === 'a') setActiveView('agent');
-    if (input === 'g') setActiveView('git');
-    if (input === 'c') {
-      gitManualCheckpoint('TUI Checkpoint').then((res) => {
-        setStatusMsg(`Checkpoint saved: ${res.message}`);
-        reloadVault();
-        setTimeout(() => setStatusMsg(''), 3000);
-      });
+
+    if (key.tab) {
+      const views: ViewMode[] = ['vault', 'kanban', 'agent', 'git'];
+      const nextIdx = (views.indexOf(activeView) + 1) % views.length;
+      setActiveView(views[nextIdx]);
+      if (views[nextIdx] === 'agent') setIsPromptFocused(true);
+      return;
     }
-    if (input === 'e' && selectedFilename && activeView === 'vault') {
-      // Launch external editor ($EDITOR or vim)
-      const editor = process.env.EDITOR || 'vim';
-      const filePath = path.resolve(process.cwd(), 'vault', selectedFilename);
-      const child = spawn(editor, [filePath], { stdio: 'inherit' });
-      child.on('exit', () => {
-        reloadVault();
-      });
+
+    // Only process global hotkeys if prompt is NOT active or unfocused
+    if (activeView !== 'agent' || !isPromptFocused) {
+      if (input === 'q') exit();
+      if (input === 'v') setActiveView('vault');
+      if (input === 'k') setActiveView('kanban');
+      if (input === 'a') {
+        setActiveView('agent');
+        setIsPromptFocused(true);
+      }
+      if (input === 'g') setActiveView('git');
+      if (input === 'c') {
+        gitManualCheckpoint('TUI Checkpoint').then((res) => {
+          setStatusMsg(`Checkpoint saved: ${res.message}`);
+          reloadVault();
+          setTimeout(() => setStatusMsg(''), 3000);
+        });
+      }
+      if (input === 'e' && selectedFilename && activeView === 'vault') {
+        const editor = process.env.EDITOR || 'vim';
+        const filePath = path.resolve(process.cwd(), 'vault', selectedFilename);
+        const child = spawn(editor, [filePath], { stdio: 'inherit' });
+        child.on('exit', () => {
+          reloadVault();
+        });
+      }
     }
   });
 
@@ -114,25 +131,6 @@ const TuiApp = () => {
   };
 
   const tasks = notes.filter((n) => n.type === 'task');
-
-  const moveTaskStatus = async (filename: string, dir: 'left' | 'right') => {
-    const task = tasks.find((t) => t.filename === filename);
-    if (!task) return;
-    const cols = ['backlog', 'todo', 'in_progress', 'done'];
-    const curIdx = cols.indexOf(task.status || 'todo');
-    let newIdx = dir === 'right' ? curIdx + 1 : curIdx - 1;
-    newIdx = Math.max(0, Math.min(cols.length - 1, newIdx));
-
-    await saveVaultNote(filename, {
-      title: task.title,
-      type: 'task',
-      status: cols[newIdx],
-      tags: task.tags,
-      keywords: task.keywords,
-      content: openNote?.content || `# ${task.title}`,
-    });
-    reloadVault();
-  };
 
   return (
     <Box flexDirection="column" padding={1} width={100}>
@@ -223,7 +221,6 @@ const TuiApp = () => {
           <Text color="yellow" bold>
             Terminal Kanban Task Board
           </Text>
-          <Text color="gray">Use [←/→] to move task status column</Text>
           <Box marginTop={1} gap={2}>
             {['backlog', 'todo', 'in_progress', 'done'].map((col) => {
               const colTasks = tasks.filter((t) => (t.status || 'todo') === col);
@@ -250,9 +247,14 @@ const TuiApp = () => {
       {/* View 3: Agent Chat */}
       {activeView === 'agent' && (
         <Box borderStyle="single" borderColor="magenta" flexDirection="column" padding={1} minHeight={16}>
-          <Text color="magenta" bold>
-            Ollama Terminal Agent ({ollamaModel})
-          </Text>
+          <Box justifyContent="space-between">
+            <Text color="magenta" bold>
+              Ollama Terminal Agent ({ollamaModel})
+            </Text>
+            <Text color={isPromptFocused ? 'green' : 'gray'}>
+              {isPromptFocused ? '● Prompt Active (Esc/Tab to switch tab)' : '○ Prompt Unfocused (v/k/a/g hotkeys enabled)'}
+            </Text>
+          </Box>
           <Box flexDirection="column" marginY={1} flexGrow={1}>
             {chatMessages.length === 0 ? (
               <Text color="gray">Type a prompt below to query local Ollama model with vault memory context...</Text>
@@ -273,9 +275,13 @@ const TuiApp = () => {
             )}
           </Box>
 
-          <Box marginTop={1} borderStyle="single" borderColor="gray" paddingX={1}>
+          <Box marginTop={1} borderStyle="single" borderColor={isPromptFocused ? 'magenta' : 'gray'} paddingX={1}>
             <Text color="cyan">Prompt: </Text>
-            <TextInput value={agentInput} onChange={setAgentInput} onSubmit={handleSendAgentPrompt} />
+            {isPromptFocused ? (
+              <TextInput value={agentInput} onChange={setAgentInput} onSubmit={handleSendAgentPrompt} />
+            ) : (
+              <Text color="gray">{agentInput || 'Press [a] or click to focus prompt...'}</Text>
+            )}
           </Box>
         </Box>
       )}
@@ -303,7 +309,7 @@ const TuiApp = () => {
       {/* Keybindings Footer */}
       <Box borderStyle="single" borderColor="gray" paddingX={1} justifyContent="space-between" marginTop={1}>
         <Text color="gray">
-          [v] Vault | [k] Kanban | [a] Agent | [g] Git | [c] Checkpoints | [q] Quit
+          [Tab] Next Tab | [Esc] Unfocus Prompt | [v] Vault | [k] Kanban | [a] Agent | [g] Git | [c] Checkpoint | [q] Quit
         </Text>
       </Box>
     </Box>

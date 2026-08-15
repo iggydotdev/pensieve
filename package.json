@@ -3,7 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "main": "electron/main.js",
+  "main": "electron/main.cjs",
+  "homepage": "https://github.com/pensieve/pensieve",
+  "author": {
+    "name": "Ignacio Garcia Villanueva",
+    "email": "iggy.dev@pm.me"
+  },
   "bin": {
     "pensieve": "./tui/index.js"
   },
@@ -14,7 +19,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tui": "tsx tui/index.tsx",
-    "desktop": "electron electron/main.js",
+    "desktop": "electron electron/main.cjs",
     "build:desktop": "npm run build && electron-builder --linux"
   },
   "build": {
@@ -30,9 +35,9 @@
     ],
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        "AppImage"
       ],
+      "maintainer": "Ignacio Garcia Villanueva <iggy.dev@pm.me>",
       "category": "Office"
     }
   },
@@ -50,14 +55,14 @@
     "lucide-react": "^0.479.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "simple-git": "^3.27.0"
+    "simple-git": "^3.27.0",
+    "tldraw": "^5.3.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/fs-extra": "^11.0.4",
-    "@types/ink": "^0.3.0",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",

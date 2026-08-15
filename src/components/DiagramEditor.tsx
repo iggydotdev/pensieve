@@ -286,11 +286,10 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
                 <button
                   key={diag.filename}
                   onClick={() => onSelectDiagram(diag.filename)}
-                  className={`w-full text-left p-2.5 rounded-xl transition-all flex flex-col gap-1 border ${
-                    isSelected
+                  className={`w-full text-left p-2.5 rounded-xl transition-all flex flex-col gap-1 border ${isSelected
                       ? 'bg-violet-950/40 border-violet-500/40 text-white shadow-sm'
                       : 'border-transparent text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-between font-medium text-xs">
                     <span className="truncate">{diag.title}</span>
