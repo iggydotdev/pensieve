@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel, VaultItemType } from './types';
 import {
   fetchVault,
   fetchNote,
@@ -20,6 +20,7 @@ import { GraphView } from './components/GraphView';
 import { GitAudit } from './components/GitAudit';
 import { AgentDrawer } from './components/AgentDrawer';
 import { AgentChatView } from './components/AgentChatView';
+import { DiagramEditor } from './components/DiagramEditor';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<ViewMode>('vault');
@@ -90,10 +91,26 @@ export const App: React.FC = () => {
       });
   }, [activeFilename]);
 
+  // When opening the whiteboard view, land on a board if the current file isn't one
+  useEffect(() => {
+    if (activeView !== 'whiteboard') return;
+    const currentIsDiagram = notes.some((n) => n.filename === activeFilename && n.type === 'diagram');
+    if (currentIsDiagram) return;
+    const first = notes.find((n) => n.type === 'diagram');
+    if (first) setActiveFilename(first.filename);
+  }, [activeView, notes, activeFilename]);
+
   const handleSelectNote = (filename: string) => {
     const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
     setActiveFilename(clean);
-    setActiveView('vault');
+    const meta = notes.find((n) => n.filename === clean);
+    setActiveView(meta?.type === 'diagram' ? 'whiteboard' : 'vault');
+  };
+
+  const handleSelectDiagram = (filename: string) => {
+    const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
+    setActiveFilename(clean);
+    setActiveView('whiteboard');
   };
 
   const handleSaveNote = async (filename: string, payload: any) => {
@@ -112,8 +129,25 @@ export const App: React.FC = () => {
     await loadVaultData();
   };
 
-  const handleQuickCreate = async (type: 'note' | 'task') => {
+  const handleQuickCreate = async (type: VaultItemType) => {
     const timeId = Math.floor(Math.random() * 1000);
+
+    if (type === 'diagram') {
+      const newFilename = `diagram-new-${timeId}.md`;
+      await saveNote(newFilename, {
+        title: `New Whiteboard ${timeId}`,
+        type: 'diagram',
+        status: 'active',
+        tags: ['diagram', 'whiteboard'],
+        keywords: [],
+        content: '```json\n{}\n```',
+      });
+      await loadVaultData();
+      setActiveFilename(newFilename);
+      setActiveView('whiteboard');
+      return;
+    }
+
     const newFilename = type === 'task' ? `task-new-${timeId}.md` : `note-new-${timeId}.md`;
     const defaultTitle = type === 'task' ? `New Task ${timeId}` : `New Note ${timeId}`;
 
@@ -129,6 +163,17 @@ export const App: React.FC = () => {
     await loadVaultData();
     setActiveFilename(newFilename);
     setActiveView('vault');
+  };
+
+  const handleSaveDiagram = async (
+    filename: string,
+    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string }
+  ) => {
+    await handleSaveNote(filename, {
+      ...payload,
+      type: 'diagram',
+      status: 'active',
+    });
   };
 
   const handleUpdateTaskStatus = async (filename: string, newStatus: string) => {
@@ -150,6 +195,7 @@ export const App: React.FC = () => {
   const noteCount = notes.filter((n) => n.type === 'note').length;
   const taskCount = notes.filter((n) => n.type === 'task').length;
   const chatCount = notes.filter((n) => n.type === 'chat').length;
+  const diagramCount = notes.filter((n) => n.type === 'diagram').length;
 
   if (isLoading) {
     return (
@@ -181,6 +227,7 @@ export const App: React.FC = () => {
           noteCount={noteCount}
           taskCount={taskCount}
           chatCount={chatCount}
+          diagramCount={diagramCount}
         />
 
         {/* View Router */}
@@ -193,7 +240,21 @@ export const App: React.FC = () => {
               onDeleteNote={handleDeleteNote}
               searchTerm={searchTerm}
             />
-            {activeNote ? (
+            {activeNote?.type === 'diagram' ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-slate-500 space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-violet-400">
+                  <span className="text-lg">🖼</span>
+                </div>
+                <p className="text-sm text-slate-300 font-medium">{activeNote.title}</p>
+                <p className="text-xs text-slate-500">This vault file is a tldraw whiteboard.</p>
+                <button
+                  onClick={() => setActiveView('whiteboard')}
+                  className="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold"
+                >
+                  Open in Whiteboards
+                </button>
+              </div>
+            ) : activeNote ? (
               <NoteEditor
                 key={activeNote.filename}
                 note={activeNote}
@@ -206,6 +267,19 @@ export const App: React.FC = () => {
               </div>
             )}
           </div>
+        )}
+
+        {activeView === 'whiteboard' && (
+          <DiagramEditor
+            diagrams={notes.filter((n) => n.type === 'diagram')}
+            activeDiagram={activeNote?.type === 'diagram' ? activeNote : null}
+            allVaultNotes={notes}
+            onSelectDiagram={handleSelectDiagram}
+            onSaveDiagram={handleSaveDiagram}
+            onDeleteDiagram={handleDeleteNote}
+            onCreateDiagram={() => handleQuickCreate('diagram')}
+            onNavigateToNote={handleSelectNote}
+          />
         )}
 
         {activeView === 'kanban' && (

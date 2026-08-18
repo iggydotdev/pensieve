@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Tldraw, Editor, getSnapshot, loadSnapshot, TLEditorSnapshot } from 'tldraw';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { Tldraw, Editor, getSnapshot } from 'tldraw';
 import 'tldraw/tldraw.css';
 import { NoteMetadata, NoteFile } from '../types';
 import {
@@ -22,7 +22,7 @@ interface DiagramEditorProps {
   onSelectDiagram: (filename: string) => void;
   onSaveDiagram: (
     filename: string,
-    payload: { title?: string; tags?: string[]; content: string }
+    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string }
   ) => Promise<void>;
   onDeleteDiagram: (filename: string) => Promise<void>;
   onCreateDiagram: () => Promise<void>;
@@ -97,67 +97,64 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [selectedLinkTarget, setSelectedLinkTarget] = useState('');
   const [showLinkMenu, setShowLinkMenu] = useState(false);
-  const [snapshotData, setSnapshotData] = useState<any | null>(null);
 
-  // Sync active diagram state
+  const snapshotFromFile = useMemo(() => {
+    if (!activeDiagram) return null;
+    const { snapshot } = parseDiagramContent(activeDiagram.content);
+    if (snapshot && typeof snapshot === 'object' && Object.keys(snapshot).length > 0) {
+      return snapshot;
+    }
+    return null;
+  }, [activeDiagram?.filename, activeDiagram?.content]);
+
   useEffect(() => {
     if (activeDiagram) {
       setTitle(activeDiagram.title || activeDiagram.filename.replace(/\.md$/, ''));
-      const { snapshot } = parseDiagramContent(activeDiagram.content);
-      setSnapshotData(snapshot);
       setHasUnsavedChanges(false);
     } else {
       setTitle('');
-      setSnapshotData(null);
       setHasUnsavedChanges(false);
     }
+    setEditor(null);
   }, [activeDiagram?.filename]);
 
-  // Load snapshot into editor when mounted or diagram changes
-  const handleMount = useCallback(
-    (editorInstance: Editor) => {
-      setEditor(editorInstance);
+  const handleMount = useCallback((editorInstance: Editor) => {
+    setEditor(editorInstance);
+    try {
+      editorInstance.user.updateUserPreferences({ colorScheme: 'dark' });
+    } catch {
+      // Older tldraw builds may not expose colorScheme
+    }
 
-      if (snapshotData && typeof snapshotData === 'object' && Object.keys(snapshotData).length > 0) {
-        try {
-          loadSnapshot(editorInstance.store, snapshotData);
-        } catch (err) {
-          console.warn('Could not load existing snapshot into editor, starting with fresh store:', err);
-        }
-      }
+    const unlisten = editorInstance.store.listen(
+      () => {
+        setHasUnsavedChanges(true);
+      },
+      { scope: 'document', source: 'user' }
+    );
 
-      // Track user edits
-      const unlisten = editorInstance.store.listen(
-        () => {
-          setHasUnsavedChanges(true);
-        },
-        { scope: 'document', source: 'user' }
-      );
-
-      return () => {
-        unlisten();
-      };
-    },
-    [snapshotData]
-  );
+    return () => {
+      unlisten();
+    };
+  }, []);
 
   // Save current diagram
   const handleSave = async () => {
     if (!activeDiagram) return;
     setIsSaving(true);
     try {
-      let currentSnapshot: any = snapshotData;
+      let currentSnapshot: any = snapshotFromFile;
       if (editor) {
         currentSnapshot = getSnapshot(editor.store);
       }
 
-      // Preserve wiki links in diagram description
       const existingWikiLinks = activeDiagram.wikiLinks.map((l) => `[[${l}]]`).join(' ');
       const newContent = formatDiagramContent(currentSnapshot, existingWikiLinks);
 
       await onSaveDiagram(activeDiagram.filename, {
         title: title || activeDiagram.title,
-        tags: ['diagram', ...activeDiagram.tags.filter((t) => t !== 'diagram')],
+        type: 'diagram',
+        tags: ['diagram', 'whiteboard', ...activeDiagram.tags.filter((t) => t !== 'diagram' && t !== 'whiteboard')],
         content: newContent,
       });
 
@@ -181,7 +178,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       new Set([...activeDiagram.links, cleanTarget])
     ).map((l) => `[[${l}]]`).join('\n');
 
-    let currentSnapshot: any = snapshotData;
+    let currentSnapshot: any = snapshotFromFile;
     if (editor) {
       currentSnapshot = getSnapshot(editor.store);
     }
@@ -190,6 +187,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
 
     await onSaveDiagram(activeDiagram.filename, {
       title,
+      type: 'diagram',
       tags: activeDiagram.tags,
       content: newContent,
     });
@@ -394,12 +392,12 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
                         }}
                         className="w-full bg-slate-950 border border-slate-800 rounded-lg p-1.5 text-xs text-slate-200 focus:outline-none"
                       >
-                        <option value="">-- Select Note / Task --</option>
+                        <option value="">-- Select note, task, or board --</option>
                         {allVaultNotes
                           .filter((n) => n.filename !== activeDiagram.filename)
                           .map((n) => (
                             <option key={n.filename} value={n.filename}>
-                              {n.type === 'task' ? '⚡' : '📄'} {n.title} ({n.filename})
+                              {n.type === 'task' ? '⚡' : n.type === 'diagram' ? '🖼' : n.type === 'chat' ? '💬' : '📄'} {n.title} ({n.filename})
                             </option>
                           ))}
                       </select>
@@ -448,7 +446,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
             <Tldraw
               key={activeDiagram.filename}
               onMount={handleMount}
-              snapshot={snapshotData || undefined}
+              snapshot={snapshotFromFile || undefined}
             />
           </div>
         </div>

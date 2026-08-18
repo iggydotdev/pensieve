@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { NoteFile } from '../types';
+import { NoteFile, VaultItemType } from '../types';
 import {
   Save,
   Eye,
@@ -29,7 +29,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onNavigateToNote,
 }) => {
   const [title, setTitle] = useState(note.title);
-  const [type, setType] = useState<'note' | 'task' | 'chat'>(note.type);
+  const [type, setType] = useState<VaultItemType>(note.type);
   const [status, setStatus] = useState(note.status);
   const [tagsInput, setTagsInput] = useState(note.tags.join(', '));
   const [keywordsInput, setKeywordsInput] = useState(note.keywords.join(', '));
@@ -306,7 +306,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <select
             value={type}
             onChange={(e) => {
-              const newType = e.target.value as 'note' | 'task' | 'chat';
+              const newType = e.target.value as VaultItemType;
               setType(newType);
               if (newType === 'task' && !['todo', 'in_progress', 'done', 'backlog'].includes(status)) {
                 setStatus('todo');
@@ -317,6 +317,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <option value="note">note</option>
             <option value="task">task</option>
             <option value="chat">chat</option>
+            <option value="diagram">diagram</option>
           </select>
         </div>
 

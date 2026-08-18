@@ -1,4 +1,4 @@
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel, VaultItemType } from './types';
 
 const API_BASE = '/api';
 
@@ -16,7 +16,7 @@ export async function fetchNote(filename: string): Promise<NoteFile> {
 
 export async function saveNote(filename: string, payload: {
   title?: string;
-  type?: 'note' | 'task' | 'chat';
+  type?: VaultItemType;
   status?: string;
   tags?: string[];
   keywords?: string[];

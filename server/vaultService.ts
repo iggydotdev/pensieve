@@ -3,10 +3,12 @@ import path from 'path';
 import matter from 'gray-matter';
 import { gitAutoCommit } from './gitService';
 
+export type VaultItemType = 'note' | 'task' | 'diagram' | 'chat';
+
 export interface NoteMetadata {
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'diagram' | 'chat';
+  type: VaultItemType;
   status: string;
   createdAt?: string;
   updatedAt?: string;
@@ -16,6 +18,16 @@ export interface NoteMetadata {
   wikiLinks: string[];
   priority?: string;
   due?: string;
+}
+
+const VAULT_TYPES: VaultItemType[] = ['note', 'task', 'diagram', 'chat'];
+
+export function normalizeVaultType(raw: unknown): VaultItemType {
+  if (raw === 'whiteboard') return 'diagram';
+  if (typeof raw === 'string' && VAULT_TYPES.includes(raw as VaultItemType)) {
+    return raw as VaultItemType;
+  }
+  return 'note';
 }
 
 export interface NoteFile extends NoteMetadata {
@@ -72,7 +84,7 @@ export async function getAllVaultNotes(): Promise<NoteMetadata[]> {
       const explicitLinks: string[] = Array.isArray(data.links) ? data.links : [];
       const combinedLinks = Array.from(new Set([...explicitLinks, ...wikiLinks]));
 
-      const noteType = data.type === 'diagram' ? 'diagram' : (data.type === 'task' ? 'task' : 'note');
+      const noteType = normalizeVaultType(data.type);
 
       notes.push({
         filename,
@@ -121,7 +133,7 @@ export async function getVaultNote(filename: string): Promise<NoteFile | null> {
     ))
     .map(n => ({ filename: n.filename, title: n.title }));
 
-  const noteType = data.type === 'diagram' ? 'diagram' : (data.type === 'task' ? 'task' : 'note');
+  const noteType = normalizeVaultType(data.type);
 
   return {
     filename: cleanFilename,
@@ -144,7 +156,7 @@ export async function getVaultNote(filename: string): Promise<NoteFile | null> {
 
 export async function saveVaultNote(filename: string, payload: {
   title?: string;
-  type?: 'note' | 'task' | 'diagram';
+  type?: VaultItemType;
   status?: string;
   tags?: string[];
   keywords?: string[];
@@ -174,7 +186,7 @@ export async function saveVaultNote(filename: string, payload: {
   const frontmatter: Record<string, any> = {
     ...existingFrontmatter,
     title: payload.title !== undefined ? payload.title : (existingFrontmatter.title || cleanFilename.replace(/\.md$/, '')),
-    type: payload.type !== undefined ? payload.type : (existingFrontmatter.type || 'note'),
+    type: payload.type !== undefined ? normalizeVaultType(payload.type) : normalizeVaultType(existingFrontmatter.type),
     status: payload.status !== undefined ? payload.status : (existingFrontmatter.status || (payload.type === 'task' ? 'todo' : 'active')),
     updatedAt: now,
     createdAt: existingFrontmatter.createdAt || now,

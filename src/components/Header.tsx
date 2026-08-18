@@ -5,7 +5,7 @@ import { createCheckpoint } from '../api';
 interface HeaderProps {
   gitStatus: any;
   onRefresh: () => void;
-  onQuickCreate: (type: 'note' | 'task') => void;
+  onQuickCreate: (type: 'note' | 'task' | 'diagram') => void;
   onToggleAgentDrawer: () => void;
   searchTerm: string;
   setSearchTerm: (term: string) => void;
@@ -71,7 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
           type="text"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search notes, tasks, tags, keywords..."
+          placeholder="Search notes, tasks, whiteboards, tags..."
           className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-slate-800 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all"
         />
       </div>
@@ -116,6 +116,14 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Plus className="w-3.5 h-3.5 text-cyan-400" />
           Task
+        </button>
+
+        <button
+          onClick={() => onQuickCreate('diagram')}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5 text-violet-400" />
+          Board
         </button>
 
         {/* AI Assistant Drawer Trigger */}
@@ -163,7 +171,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
             <p className="text-xs text-slate-400">
-              Create a Git commit snapshot of all current vault note and task changes.
+              Create a Git commit snapshot of all current vault notes, tasks, and whiteboards.
             </p>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">

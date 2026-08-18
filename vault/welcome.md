@@ -14,11 +14,12 @@ links: ["architecture.md", "task-setup-kanban.md"]
 **Pensieve** is your local, low-level, Git-backed second brain knowledge engine.
 
 ## Core Capabilities
-- **Flat Vault**: All notes and tasks live in a simple flat directory structure.
+- **Flat Vault**: All notes, tasks, chats, and whiteboards live in a simple flat directory structure.
 - **Frontmatter Standard**: Metadata like `type`, `status`, `tags`, and `keywords` organize everything cleanly.
 - **Bidirectional Links**: Link notes using Obsidian-style `[[architecture.md]]` or `[[task-setup-kanban.md]]`.
-- **Interactive Graph**: Visualize note relationships in real-time.
+- **Whiteboards**: Infinite tldraw canvases stored as `type: diagram` markdown files (see [[diagram-architecture.md]]).
+- **Interactive Graph**: Visualize note, task, and whiteboard relationships in real-time.
 - **Kanban Board**: Manage tasks seamlessly using frontmatter `status` (`todo`, `in_progress`, `done`).
 - **Git Audit Trail**: Instant checkpointing and auto-save commits.
 
-Check out [[architecture.md]] to learn more about the technical setup, or inspect [[task-setup-kanban.md]] on your Kanban board!
+Check out [[architecture.md]] to learn more about the technical setup, inspect [[task-setup-kanban.md]] on your Kanban board, or open [[diagram-architecture.md]] in Whiteboards!

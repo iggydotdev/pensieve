@@ -323,6 +323,8 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
               <span>•</span>
               <span>{memoryIndex.stats.totalNotes} Notes</span>
               <span>•</span>
+              <span>{memoryIndex.stats.totalDiagrams ?? 0} Boards</span>
+              <span>•</span>
               <span>{memoryIndex.stats.activeTasks} Active Tasks</span>
             </div>
           ) : (

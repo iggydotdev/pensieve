@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NoteMetadata } from '../types';
-import { FileText, CheckSquare, Tag, Trash2, Calendar, MessageSquare } from 'lucide-react';
+import { FileText, CheckSquare, Tag, Trash2, Calendar, MessageSquare, Shapes } from 'lucide-react';
 
 interface VaultExplorerProps {
   notes: NoteMetadata[];
@@ -17,7 +17,7 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
   onDeleteNote,
   searchTerm,
 }) => {
-  const [filterType, setFilterType] = useState<'all' | 'note' | 'task' | 'chat'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'note' | 'task' | 'chat' | 'diagram'>('all');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
   // Gather unique tags
@@ -71,6 +71,15 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
               }`}
           >
             Tasks ({notes.filter(n => n.type === 'task').length})
+          </button>
+          <button
+            onClick={() => setFilterType('diagram')}
+            className={`flex-1 py-1 rounded transition-all ${filterType === 'diagram'
+                ? 'bg-slate-800 text-violet-300 font-semibold shadow'
+                : 'text-slate-400 hover:text-slate-200'
+              }`}
+          >
+            Boards ({notes.filter(n => n.type === 'diagram').length})
           </button>
           <button
             onClick={() => setFilterType('chat')}
@@ -141,6 +150,8 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
                       <MessageSquare className="w-4 h-4 text-indigo-400 shrink-0" />
                     ) : note.type === 'task' ? (
                       <CheckSquare className="w-4 h-4 text-cyan-400 shrink-0" />
+                    ) : note.type === 'diagram' ? (
+                      <Shapes className="w-4 h-4 text-violet-400 shrink-0" />
                     ) : (
                       <FileText className="w-4 h-4 text-purple-400 shrink-0" />
                     )}
@@ -172,6 +183,8 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
                             : note.status === 'in_progress'
                               ? 'bg-cyan-500/20 text-cyan-300'
                               : 'bg-slate-800 text-slate-400'
+                          : note.type === 'diagram'
+                            ? 'bg-violet-500/15 text-violet-300'
                           : 'bg-purple-500/10 text-purple-300'
                         }`}
                     >

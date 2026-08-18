@@ -1,7 +1,9 @@
+export type VaultItemType = 'note' | 'task' | 'chat' | 'diagram';
+
 export interface NoteMetadata {
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'chat';
+  type: VaultItemType;
   status: string;
   createdAt?: string;
   updatedAt?: string;
@@ -24,7 +26,7 @@ export interface GraphNode {
   id: string;
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'chat';
+  type: VaultItemType;
   status: string;
   tags: string[];
   x?: number;
@@ -68,6 +70,7 @@ export interface MemoryIndex {
     totalTasks: number;
     activeTasks: number;
     totalChats: number;
+    totalDiagrams?: number;
     generatedAt: string;
   };
   systemPersona: string;

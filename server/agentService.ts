@@ -18,6 +18,7 @@ export interface MemoryIndexStats {
   totalTasks: number;
   activeTasks: number;
   totalChats: number;
+  totalDiagrams: number;
   generatedAt: string;
 }
 
@@ -95,6 +96,7 @@ export async function buildMemoryIndex(customPersona?: string, recentNotesLimit 
   const notes = allFiles.filter(f => f.type === 'note');
   const tasks = allFiles.filter(f => f.type === 'task');
   const chats = allFiles.filter(f => f.type === 'chat');
+  const diagrams = allFiles.filter(f => f.type === 'diagram');
 
   const sortedNotes = [...notes].sort((a, b) => {
     const da = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
@@ -133,6 +135,7 @@ export async function buildMemoryIndex(customPersona?: string, recentNotesLimit 
       totalTasks: tasks.length,
       activeTasks: activeTasks.length,
       totalChats: chats.length,
+      totalDiagrams: diagrams.length,
       generatedAt: new Date().toISOString(),
     },
     systemPersona: customPersona || defaultPersona,
@@ -175,7 +178,7 @@ export async function sendOllamaChatMessage(payload: {
   // Construct enhanced RAG context prompt from memory index & search results
   const memoryContext = `
 [PENSIEVE SYSTEM VAULT MEMORY CONTEXT]
-- Total Notes: ${memoryIndex.stats.totalNotes} | Total Tasks: ${memoryIndex.stats.totalTasks} | Active Tasks: ${memoryIndex.stats.activeTasks}
+- Total Notes: ${memoryIndex.stats.totalNotes} | Total Tasks: ${memoryIndex.stats.totalTasks} | Active Tasks: ${memoryIndex.stats.activeTasks} | Whiteboards: ${memoryIndex.stats.totalDiagrams ?? 0}
 
 - Dynamically Retrieved Relevant Notes for Query:
 ${relevantSearchResults.map(r => `  * [[${r.note.filename}]] (${r.note.title}): ${r.contentSnippet}`).join('\n')}

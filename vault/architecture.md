@@ -18,4 +18,14 @@ Pensieve operates directly on plain Markdown files stored inside the `vault/` ro
 2. **Metadata via YAML Frontmatter**: Frontmatter stores fields like `type`, `status`, `tags`, `keywords`, `createdAt`, `updatedAt`, and `links`.
 3. **Graph Engine**: Parsed `[[wiki-link]]` syntax creates dynamic directed graph relationships across all notes.
 
+## Vault Item Types
+| `type` | UI | Filename convention |
+| --- | --- | --- |
+| `note` | Vault editor | `note-*.md` or any name |
+| `task` | Vault + Kanban | `task-*.md` |
+| `chat` | Agent Sessions | `chat-*.md` |
+| `diagram` | Whiteboards (tldraw) | `diagram-*.md` |
+
+Whiteboards are the same markdown files as everything else. The body holds `[[wiki-links]]` plus a fenced `json` block with the tldraw snapshot. See [[diagram-architecture.md]].
+
 Refer back to [[welcome.md]] or check [[task-add-graph-filters.md]] for UI enhancement tasks!

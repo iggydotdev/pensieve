@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { GraphNode, GraphLink } from '../types';
+import { GraphNode, GraphLink, VaultItemType } from '../types';
 import { Network, RefreshCw, ZoomIn, ZoomOut, Info } from 'lucide-react';
 
 interface GraphViewProps {
@@ -12,7 +12,7 @@ interface SimNode {
   id: string;
   filename: string;
   title: string;
-  type: 'note' | 'task' | 'chat';
+  type: VaultItemType;
   status: string;
   tags: string[];
   x: number;
@@ -207,6 +207,7 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
         const isHov = hovered?.id === node.id;
         const isTask = node.type === 'task';
         const isChat = node.type === 'chat';
+        const isDiagram = node.type === 'diagram';
         const isMissing = node.status === 'missing';
         const isDone = node.status === 'done';
         const radius = isHov ? 16 : 11;
@@ -215,7 +216,13 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
         if (isHov) {
           ctx.beginPath();
           ctx.arc(node.x, node.y, radius + 8, 0, Math.PI * 2);
-          const glowColor = isChat ? 'rgba(99, 102, 241, 0.25)' : isTask ? 'rgba(6, 182, 212, 0.25)' : 'rgba(139, 92, 246, 0.25)';
+          const glowColor = isChat
+            ? 'rgba(99, 102, 241, 0.25)'
+            : isTask
+              ? 'rgba(6, 182, 212, 0.25)'
+              : isDiagram
+                ? 'rgba(167, 139, 250, 0.3)'
+                : 'rgba(139, 92, 246, 0.25)';
           ctx.fillStyle = glowColor;
           ctx.fill();
         }
@@ -233,6 +240,8 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
           nodeColor = '#10b981';
         } else if (isTask) {
           nodeColor = '#06b6d4';
+        } else if (isDiagram) {
+          nodeColor = '#a78bfa';
         } else {
           nodeColor = '#8b5cf6';
         }
@@ -265,7 +274,7 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
 
         // Type badge
         if (isHov) {
-          const badge = isChat ? '💬 Chat' : isTask ? '⚡ Task' : '📄 Note';
+          const badge = isChat ? '💬 Chat' : isTask ? '⚡ Task' : isDiagram ? '🖼 Board' : '📄 Note';
           ctx.font = '9px Inter, sans-serif';
           ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
           ctx.fillText(badge, node.x, node.y + radius + 22);

@@ -1,7 +1,7 @@
 import React from 'react';
-import { FileText, Trello, Network, History, FolderKanban, Sparkles } from 'lucide-react';
+import { FileText, Trello, Network, History, FolderKanban, Sparkles, Shapes } from 'lucide-react';
 
-export type ViewMode = 'vault' | 'kanban' | 'graph' | 'git' | 'agent';
+export type ViewMode = 'vault' | 'kanban' | 'whiteboard' | 'graph' | 'git' | 'agent';
 
 interface SidebarProps {
   activeView: ViewMode;
@@ -9,6 +9,7 @@ interface SidebarProps {
   noteCount: number;
   taskCount: number;
   chatCount: number;
+  diagramCount: number;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -17,6 +18,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   noteCount,
   taskCount,
   chatCount,
+  diagramCount,
 }) => {
   const navItems = [
     {
@@ -32,6 +34,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Trello,
       badge: taskCount,
       color: 'text-cyan-400',
+    },
+    {
+      id: 'whiteboard' as ViewMode,
+      label: 'Whiteboards',
+      icon: Shapes,
+      badge: diagramCount,
+      color: 'text-violet-400',
     },
     {
       id: 'agent' as ViewMode,
@@ -102,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             Flat Vault Storage
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            All markdown files live directly in <code className="text-purple-300">vault/</code>. Frontmatter differentiates notes & tasks.
+            All markdown files live directly in <code className="text-purple-300">vault/</code>. Frontmatter differentiates notes, tasks, chats, and whiteboards.
           </p>
         </div>
       </div>
