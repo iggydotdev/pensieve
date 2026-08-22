@@ -1,8 +1,14 @@
 import fs from 'fs-extra';
 import path from 'path';
 import matter from 'gray-matter';
-import { getAllVaultNotes, extractWikiLinks, saveVaultNote, NoteMetadata } from './vaultService';
+import { getAllVaultNotes, extractWikiLinks, saveVaultNote, loadVaultIndex, getVaultDir, NoteMetadata } from './vaultService';
 import { gitAutoCommit } from './gitService';
+import {
+  parseExplicitTaskCommand,
+  parsePensieveActions,
+  stripPensieveActionFences,
+  slugifyFilename,
+} from './agentActions';
 
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const MEMORY_INDEX_PATH = path.resolve(process.cwd(), '.pensieve', 'memory_index.json');
@@ -48,9 +54,9 @@ export async function fetchOllamaModels() {
   }
 }
 
-// Relevant Note RAG Search Engine
+// Relevant Note RAG Search Engine — uses the in-memory vault index (no per-query disk scan)
 export async function searchRelevantVaultNotes(query: string, limit = 4) {
-  const allFiles = await getAllVaultNotes();
+  const allFiles = await loadVaultIndex();
   const qTokens = query.toLowerCase().split(/\s+/).filter(t => t.length > 2);
 
   const scoredNotes: Array<{ note: NoteMetadata; score: number; contentSnippet: string }> = [];
@@ -58,31 +64,22 @@ export async function searchRelevantVaultNotes(query: string, limit = 4) {
   for (const n of allFiles) {
     let score = 0;
     const titleLower = n.title.toLowerCase();
+    const bodyLower = n.content.toLowerCase();
 
     qTokens.forEach(t => {
       if (titleLower.includes(t)) score += 5;
       if (n.tags.some(tag => tag.toLowerCase().includes(t))) score += 3;
       if (n.keywords.some(k => k.toLowerCase().includes(t))) score += 2;
+      if (bodyLower.includes(t)) score += 1;
     });
 
-    let snippet = '';
-    try {
-      const filePath = path.resolve(process.cwd(), 'vault', n.filename);
-      if (await fs.pathExists(filePath)) {
-        const raw = await fs.readFile(filePath, 'utf-8');
-        const parsed = matter(raw);
-        const bodyLower = parsed.content.toLowerCase();
-        qTokens.forEach(t => {
-          if (bodyLower.includes(t)) score += 1;
-        });
-        snippet = parsed.content.slice(0, 300).replace(/\n+/g, ' ');
-      }
-    } catch (e) {
-      // Ignore
-    }
-
     if (score > 0) {
-      scoredNotes.push({ note: n, score, contentSnippet: snippet });
+      const { content: _content, raw: _raw, ...meta } = n;
+      scoredNotes.push({
+        note: meta,
+        score,
+        contentSnippet: n.content.slice(0, 300).replace(/\n+/g, ' '),
+      });
     }
   }
 
@@ -127,7 +124,7 @@ export async function buildMemoryIndex(customPersona?: string, recentNotesLimit 
     .map(n => ({ filename: n.filename, title: n.title, linkCount: n.links.length }));
 
   const defaultPersona =
-    'You are Pensieve AI, an intelligent personal knowledge assistant. You have full access to the user\'s local Git-backed Markdown vault. Help answer questions, organize ideas, link concepts, and track tasks. Use [[WikiLinks]] when referencing notes.';
+    'You are Pensieve AI, an intelligent personal knowledge assistant. You have full access to the user\'s local Git-backed Markdown vault. Help answer questions, organize ideas, link concepts, and track tasks. Use [[WikiLinks]] when referencing notes. To create a vault task, emit exactly one fenced block:\n```pensieve-action\n{"action":"create_task","title":"...","status":"todo","priority":"medium"}\n```\nOnly emit that block when the user explicitly asks you to create a new task item. Mentions of "task tracking" or similar must not create a task.';
 
   const index: MemoryIndex = {
     stats: {
@@ -173,6 +170,21 @@ export async function sendOllamaChatMessage(payload: {
   }
 
   const lastUserMsg = [...payload.messages].reverse().find(m => m.role === 'user')?.content || '';
+
+  const explicitTaskTitle = parseExplicitTaskCommand(lastUserMsg);
+  let explicitTaskFilename: string | null = null;
+  if (explicitTaskTitle) {
+    explicitTaskFilename = `task-${slugifyFilename(explicitTaskTitle)}-${Date.now().toString(36)}.md`;
+    await saveVaultNote(explicitTaskFilename, {
+      title: explicitTaskTitle,
+      type: 'task',
+      status: 'todo',
+      priority: 'medium',
+      tags: ['task', 'cli'],
+      content: `# Task: ${explicitTaskTitle}\n\nCreated via \`/task\` command.`,
+    });
+  }
+
   const relevantSearchResults = await searchRelevantVaultNotes(lastUserMsg, 4);
 
   // Construct enhanced RAG context prompt from memory index & search results
@@ -216,22 +228,27 @@ ${memoryIndex.recentNotes.map(n => `  * [[${n.filename}]] (${n.title}): ${n.summ
     const data = await res.json();
     let replyText = data.message?.content || 'No response from model';
 
-    // Auto-Action Tool Execution (If LLM response contains task creation pattern)
-    if (lastUserMsg.toLowerCase().includes('create task') || lastUserMsg.toLowerCase().includes('add task')) {
-      const taskMatch = lastUserMsg.match(/(?:create|add)\s+task\s+(?:to|for|named|called)?\s*(.+)/i);
-      if (taskMatch && taskMatch[1]) {
-        const taskTitle = taskMatch[1].trim();
-        const taskFilename = `task-${Date.now().toString().slice(-4)}.md`;
-        await saveVaultNote(taskFilename, {
-          title: taskTitle,
-          type: 'task',
-          status: 'todo',
-          priority: 'medium',
-          tags: ['task', 'ai-generated'],
-          content: `# Task: ${taskTitle}\n\nAuto-created by Pensieve AI Agent based on chat request.`,
-        });
-        replyText += `\n\n✅ *Auto-created task file: [[${taskFilename}]] (${taskTitle})*`;
-      }
+    const structuredActions = parsePensieveActions(replyText);
+    const created: string[] = [];
+    for (const action of structuredActions) {
+      if (action.action !== 'create_task') continue;
+      const taskFilename = `task-${slugifyFilename(action.title)}-${Date.now().toString(36)}.md`;
+      await saveVaultNote(taskFilename, {
+        title: action.title,
+        type: 'task',
+        status: action.status,
+        priority: action.priority,
+        tags: ['task', 'ai-generated'],
+        content: `# Task: ${action.title}\n\nCreated by Pensieve AI from a structured \`pensieve-action\` block.`,
+      });
+      created.push(taskFilename);
+    }
+    replyText = stripPensieveActionFences(replyText);
+    if (explicitTaskFilename) {
+      created.unshift(explicitTaskFilename);
+    }
+    if (created.length > 0) {
+      replyText += `\n\n✅ Created: ${created.map((f) => `[[${f}]]`).join(', ')}`;
     }
 
     const assistantMessage: ChatMessage = {
@@ -263,7 +280,7 @@ export async function saveChatToVault(
   messages: ChatMessage[] = [],
   model: string = 'ollama'
 ) {
-  const VAULT_DIR = path.resolve(process.cwd(), 'vault');
+  const VAULT_DIR = getVaultDir();
   await fs.mkdirp(VAULT_DIR);
 
   const cleanFilename = filename

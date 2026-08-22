@@ -30,7 +30,9 @@ That starts the Express API on `http://localhost:3001` and the Vite client on `h
 | `npm run dev:server` | API only (`tsx watch`) |
 | `npm run dev:client` | Vite only |
 | `npm run build` | Typecheck + production bundle |
-| `npm run tui` | Terminal UI |
+| `npm run tui` | Terminal UI (`tsx tui/index.tsx`) |
+| `npx pensieve` | Same TUI via the `tui/cli.js` bin (requires `tsx`) |
+| `npm test` | Unit tests (Vitest) |
 | `npm run desktop` | Electron window (expects the API) |
 | `npm run build:desktop` | Linux AppImage via electron-builder |
 
@@ -116,13 +118,38 @@ pensieve/
 
 ## Git
 
-The repo root is the Git working tree. Saving a vault file stages `vault/<file>.md` and commits:
+The **vault** is its own Git repository (`vault/.git`). The app repo at the project root is only for Pensieve source code.
+
+Saving a note, task, chat, or whiteboard stages that file **inside `vault/`** and commits it. If the working tree is clean, the save is skipped — no empty commits.
 
 ```
 Update welcome - 2026-08-15 14:02:11
 ```
 
-**Checkpoint** in the header creates a timestamped commit of the whole tree. The Git Audit view lists recent commits.
+**Checkpoint** stages everything under `vault/` (never the app source tree) and commits only when there are changes. The Git Audit view lists vault history.
+
+Override the vault location with `PENSIEVE_VAULT_DIR` (used by tests).
+
+## Agent task creation
+
+The agent will not create a task because you said "add task tracking" in a sentence. Tasks are created only when:
+
+- you run an explicit `/task Title of the work` command, or
+- the model emits a structured fence:
+
+````
+```pensieve-action
+{"action":"create_task","title":"Title of the work","status":"todo","priority":"medium"}
+```
+````
+
+## Tests
+
+```bash
+npm test
+```
+
+Covers wiki-link parsing, vault index/backlinks (no full re-read on each open), vault-scoped git, skipped empty commits, and the agent task-creation guards.
 
 ## License
 

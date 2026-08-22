@@ -284,7 +284,7 @@ export const App: React.FC = () => {
 
         {activeView === 'kanban' && (
           <KanbanBoard
-            tasks={notes.filter((n) => n.type === 'task' || n.status === 'todo' || n.status === 'in_progress' || n.status === 'done')}
+            tasks={notes.filter((n) => n.type === 'task')}
             onUpdateTaskStatus={handleUpdateTaskStatus}
             onNavigateToNote={handleSelectNote}
             onQuickCreateTask={() => handleQuickCreate('task')}

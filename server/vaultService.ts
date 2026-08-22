@@ -20,6 +20,17 @@ export interface NoteMetadata {
   due?: string;
 }
 
+export interface NoteFile extends NoteMetadata {
+  content: string;
+  raw: string;
+  backlinks: Array<{ filename: string; title: string }>;
+}
+
+export interface VaultIndexEntry extends NoteMetadata {
+  content: string;
+  raw: string;
+}
+
 const VAULT_TYPES: VaultItemType[] = ['note', 'task', 'diagram', 'chat'];
 
 export function normalizeVaultType(raw: unknown): VaultItemType {
@@ -30,17 +41,14 @@ export function normalizeVaultType(raw: unknown): VaultItemType {
   return 'note';
 }
 
-export interface NoteFile extends NoteMetadata {
-  content: string;
-  raw: string;
-  backlinks: Array<{ filename: string; title: string }>;
+export function getVaultDir(): string {
+  return path.resolve(process.env.PENSIEVE_VAULT_DIR || path.join(process.cwd(), 'vault'));
 }
 
-const VAULT_DIR = path.resolve(process.cwd(), 'vault');
-
 export async function ensureVaultDir() {
-  if (!await fs.pathExists(VAULT_DIR)) {
-    await fs.mkdirp(VAULT_DIR);
+  const dir = getVaultDir();
+  if (!await fs.pathExists(dir)) {
+    await fs.mkdirp(dir);
   }
 }
 
@@ -66,78 +74,22 @@ export function extractWikiLinks(body: string): string[] {
   return Array.from(links);
 }
 
-export async function getAllVaultNotes(): Promise<NoteMetadata[]> {
-  await ensureVaultDir();
-  const files = await fs.readdir(VAULT_DIR);
-  const mdFiles = files.filter(f => f.endsWith('.md'));
-
-  const notes: NoteMetadata[] = [];
-
-  for (const filename of mdFiles) {
-    try {
-      const filePath = path.join(VAULT_DIR, filename);
-      const rawContent = await fs.readFile(filePath, 'utf-8');
-      const parsed = matter(rawContent);
-      const data = parsed.data || {};
-
-      const wikiLinks = extractWikiLinks(parsed.content);
-      const explicitLinks: string[] = Array.isArray(data.links) ? data.links : [];
-      const combinedLinks = Array.from(new Set([...explicitLinks, ...wikiLinks]));
-
-      const noteType = normalizeVaultType(data.type);
-
-      notes.push({
-        filename,
-        title: data.title || filename.replace(/\.md$/, ''),
-        type: noteType,
-        status: data.status || (noteType === 'task' ? 'todo' : 'active'),
-        createdAt: data.createdAt || new Date().toISOString(),
-        updatedAt: data.updatedAt || new Date().toISOString(),
-        tags: Array.isArray(data.tags) ? data.tags : [],
-        keywords: Array.isArray(data.keywords) ? data.keywords : [],
-        links: combinedLinks,
-        wikiLinks,
-        priority: data.priority,
-        due: data.due,
-      });
-    } catch (err) {
-      console.error(`Error reading ${filename}:`, err);
-    }
-  }
-
-  return notes;
+function toMetadata(entry: VaultIndexEntry): NoteMetadata {
+  const { content: _content, raw: _raw, ...meta } = entry;
+  return meta;
 }
 
-export async function getVaultNote(filename: string): Promise<NoteFile | null> {
-  await ensureVaultDir();
-  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
-  const filePath = path.join(VAULT_DIR, cleanFilename);
-
-  if (!await fs.pathExists(filePath)) {
-    return null;
-  }
-
-  const rawContent = await fs.readFile(filePath, 'utf-8');
+function parseRawNote(filename: string, rawContent: string): VaultIndexEntry {
   const parsed = matter(rawContent);
   const data = parsed.data || {};
-
   const wikiLinks = extractWikiLinks(parsed.content);
   const explicitLinks: string[] = Array.isArray(data.links) ? data.links : [];
   const combinedLinks = Array.from(new Set([...explicitLinks, ...wikiLinks]));
-
-  // Find backlinks across all files
-  const allNotes = await getAllVaultNotes();
-  const backlinks = allNotes
-    .filter(n => n.filename !== cleanFilename && (
-      n.links.includes(cleanFilename) || n.links.includes(cleanFilename.replace(/\.md$/, ''))
-    ))
-    .map(n => ({ filename: n.filename, title: n.title }));
-
   const noteType = normalizeVaultType(data.type);
 
   return {
-    filename: cleanFilename,
-    title: data.title || cleanFilename.replace(/\.md$/, ''),
+    filename,
+    title: data.title || filename.replace(/\.md$/, ''),
     type: noteType,
     status: data.status || (noteType === 'task' ? 'todo' : 'active'),
     createdAt: data.createdAt,
@@ -150,6 +102,78 @@ export async function getVaultNote(filename: string): Promise<NoteFile | null> {
     due: data.due,
     content: parsed.content,
     raw: rawContent,
+  };
+}
+
+interface VaultIndex {
+  signature: string;
+  entries: Map<string, VaultIndexEntry>;
+}
+
+let cachedIndex: VaultIndex | null = null;
+
+export function invalidateVaultIndex() {
+  cachedIndex = null;
+}
+
+async function vaultSignature(): Promise<string> {
+  await ensureVaultDir();
+  const files = (await fs.readdir(getVaultDir()))
+    .filter((f) => f.endsWith('.md'))
+    .sort();
+  const parts = await Promise.all(files.map(async (f) => {
+    const st = await fs.stat(path.join(getVaultDir(), f));
+    return `${f}:${st.size}:${Math.round(st.mtimeMs)}`;
+  }));
+  return parts.join('|');
+}
+
+export async function loadVaultIndex(force = false): Promise<VaultIndexEntry[]> {
+  const signature = await vaultSignature();
+  if (!force && cachedIndex && cachedIndex.signature === signature) {
+    return Array.from(cachedIndex.entries.values());
+  }
+
+  const dir = getVaultDir();
+  const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.md'));
+  const entries = new Map<string, VaultIndexEntry>();
+
+  for (const filename of files) {
+    try {
+      const rawContent = await fs.readFile(path.join(dir, filename), 'utf-8');
+      entries.set(filename, parseRawNote(filename, rawContent));
+    } catch (err) {
+      console.error(`Error reading ${filename}:`, err);
+    }
+  }
+
+  cachedIndex = { signature, entries };
+  return Array.from(entries.values());
+}
+
+export async function getAllVaultNotes(): Promise<NoteMetadata[]> {
+  const entries = await loadVaultIndex();
+  return entries.map(toMetadata);
+}
+
+export async function getVaultNote(filename: string): Promise<NoteFile | null> {
+  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
+  const entries = await loadVaultIndex();
+  const note = cachedIndex?.entries.get(cleanFilename);
+  if (!note) {
+    return null;
+  }
+
+  const backlinks = entries
+    .filter((n) => n.filename !== cleanFilename && (
+      n.links.includes(cleanFilename) || n.links.includes(cleanFilename.replace(/\.md$/, ''))
+    ))
+    .map((n) => ({ filename: n.filename, title: n.title }));
+
+  return {
+    ...toMetadata(note),
+    content: note.content,
+    raw: note.raw,
     backlinks,
   };
 }
@@ -166,7 +190,7 @@ export async function saveVaultNote(filename: string, payload: {
 }) {
   await ensureVaultDir();
   const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
-  const filePath = path.join(VAULT_DIR, cleanFilename);
+  const filePath = path.join(getVaultDir(), cleanFilename);
 
   let existingFrontmatter: Record<string, any> = {};
   let isNew = !await fs.pathExists(filePath);
@@ -175,7 +199,7 @@ export async function saveVaultNote(filename: string, payload: {
     try {
       const existingRaw = await fs.readFile(filePath, 'utf-8');
       existingFrontmatter = matter(existingRaw).data || {};
-    } catch (e) {
+    } catch {
       existingFrontmatter = {};
     }
   }
@@ -204,8 +228,8 @@ export async function saveVaultNote(filename: string, payload: {
 
   const newRawContent = matter.stringify(payload.content, frontmatter);
   await fs.writeFile(filePath, newRawContent, 'utf-8');
+  invalidateVaultIndex();
 
-  // Trigger Git Auto-Commit
   const actionStr = isNew ? 'Create' : 'Update';
   const gitRes = await gitAutoCommit(cleanFilename, actionStr);
 
@@ -218,10 +242,11 @@ export async function saveVaultNote(filename: string, payload: {
 export async function deleteVaultNote(filename: string) {
   await ensureVaultDir();
   const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
-  const filePath = path.join(VAULT_DIR, cleanFilename);
+  const filePath = path.join(getVaultDir(), cleanFilename);
 
   if (await fs.pathExists(filePath)) {
     await fs.remove(filePath);
+    invalidateVaultIndex();
     await gitAutoCommit(cleanFilename, 'Delete');
     return { success: true };
   }

@@ -1,0 +1,74 @@
+export interface CreateTaskAction {
+  action: 'create_task';
+  title: string;
+  status: 'backlog' | 'todo' | 'in_progress';
+  priority: 'low' | 'medium' | 'high' | 'urgent';
+}
+
+export type PensieveAction = CreateTaskAction;
+
+const ACTION_FENCE = /```pensieve-action\s*\n([\s\S]*?)\n```/g;
+
+function sanitizeTitle(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const title = raw.replace(/\s+/g, ' ').trim();
+  if (title.length < 1 || title.length > 120) return null;
+  return title;
+}
+
+/**
+ * Explicit user command only: a message that is exactly `/task <title>`.
+ * Casual phrases like "add task tracking" must not match.
+ */
+export function parseExplicitTaskCommand(userText: string): string | null {
+  const m = userText.trim().match(/^\/task\s+(.+)$/i);
+  if (!m) return null;
+  return sanitizeTitle(m[1]);
+}
+
+function normalizeStatus(raw: unknown): CreateTaskAction['status'] {
+  return raw === 'backlog' || raw === 'in_progress' ? raw : 'todo';
+}
+
+function normalizePriority(raw: unknown): CreateTaskAction['priority'] {
+  return raw === 'low' || raw === 'high' || raw === 'urgent' ? raw : 'medium';
+}
+
+/**
+ * Structured tool calls from the model. Never inferred from free-text phrases.
+ */
+export function parsePensieveActions(text: string): PensieveAction[] {
+  const actions: PensieveAction[] = [];
+  const fence = new RegExp(ACTION_FENCE.source, ACTION_FENCE.flags);
+  let match: RegExpExecArray | null;
+  while ((match = fence.exec(text)) !== null) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      if (!parsed || parsed.action !== 'create_task') continue;
+      const title = sanitizeTitle(parsed.title);
+      if (!title) continue;
+      actions.push({
+        action: 'create_task',
+        title,
+        status: normalizeStatus(parsed.status),
+        priority: normalizePriority(parsed.priority),
+      });
+    } catch {
+      // Ignore malformed fences
+    }
+  }
+  return actions;
+}
+
+export function stripPensieveActionFences(text: string): string {
+  return text.replace(new RegExp(ACTION_FENCE.source, ACTION_FENCE.flags), '').trim();
+}
+
+export function slugifyFilename(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return slug || 'task';
+}

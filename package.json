@@ -10,7 +10,7 @@
     "email": "iggy.dev@pm.me"
   },
   "bin": {
-    "pensieve": "./tui/index.js"
+    "pensieve": "./tui/cli.js"
   },
   "scripts": {
     "dev:server": "tsx watch server/server.ts",
@@ -20,7 +20,9 @@
     "preview": "vite preview",
     "tui": "tsx tui/index.tsx",
     "desktop": "electron electron/main.cjs",
-    "build:desktop": "npm run build && electron-builder --linux"
+    "build:desktop": "npm run build && electron-builder --linux",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "build": {
     "appId": "com.pensieve.app",
@@ -31,7 +33,9 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "server/**/*"
+      "server/**/*",
+      "tui/**/*",
+      "vault/**/*"
     ],
     "linux": {
       "target": [
@@ -56,7 +60,8 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "simple-git": "^3.27.0",
-    "tldraw": "^5.3.1"
+    "tldraw": "^5.3.1",
+    "tsx": "^4.19.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",
@@ -71,8 +76,8 @@
     "electron": "^34.3.0",
     "electron-builder": "^25.1.8",
     "tailwindcss": "^4.0.9",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
-    "vite": "^6.2.1"
+    "vite": "^6.2.1",
+    "vitest": "^3.2.4"
   }
 }
