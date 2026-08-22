@@ -301,6 +301,9 @@ export async function saveChatToVault(
     }
   });
 
+  const messagesJson = JSON.stringify(messages, null, 2);
+  markdownBody += `\`\`\`json\n${messagesJson}\n\`\`\`\n`;
+
   const firstUserMsg = messages.find(m => m.role === 'user')?.content || 'Chat Session';
   const shortTitle = firstUserMsg.slice(0, 40).replace(/\n/g, ' ');
 

@@ -82,6 +82,19 @@ export const AgentChatView: React.FC<AgentChatViewProps> = ({
 
     fetchNote(activeChatFilename)
       .then((noteData) => {
+        const jsonBlockMatch = noteData.content.match(/```json\s*\n([\s\S]*?)\n```/);
+        if (jsonBlockMatch && jsonBlockMatch[1]) {
+          try {
+            const parsed = JSON.parse(jsonBlockMatch[1]);
+            if (Array.isArray(parsed) && parsed.every((m: any) => m && m.role && typeof m.content === 'string')) {
+              setMessages(parsed);
+              return;
+            }
+          } catch {
+            // Fall back to line parsing below
+          }
+        }
+
         const parsedMsgs: ChatMessage[] = [];
         const lines = noteData.content.split('\n');
         let currentRole: 'user' | 'assistant' | null = null;

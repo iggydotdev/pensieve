@@ -18,6 +18,7 @@ export interface NoteMetadata {
   wikiLinks: string[];
   priority?: string;
   due?: string;
+  model?: string;
 }
 
 export interface NoteFile extends NoteMetadata {
@@ -50,6 +51,18 @@ export async function ensureVaultDir() {
   if (!await fs.pathExists(dir)) {
     await fs.mkdirp(dir);
   }
+}
+
+export function resolveVaultFilePath(filename: string): string {
+  const vaultDir = getVaultDir();
+  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
+  const targetPath = path.resolve(vaultDir, cleanFilename);
+  const relative = path.relative(vaultDir, targetPath);
+
+  if (relative.startsWith('..') || path.isAbsolute(relative) || relative === '') {
+    throw new Error(`Invalid vault filename: ${filename}`);
+  }
+  return targetPath;
 }
 
 export function extractWikiLinks(body: string): string[] {
@@ -100,6 +113,7 @@ function parseRawNote(filename: string, rawContent: string): VaultIndexEntry {
     wikiLinks,
     priority: data.priority,
     due: data.due,
+    model: typeof data.model === 'string' ? data.model : undefined,
     content: parsed.content,
     raw: rawContent,
   };
@@ -157,7 +171,8 @@ export async function getAllVaultNotes(): Promise<NoteMetadata[]> {
 }
 
 export async function getVaultNote(filename: string): Promise<NoteFile | null> {
-  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
+  const filePath = resolveVaultFilePath(filename);
+  const cleanFilename = path.basename(filePath);
   const entries = await loadVaultIndex();
   const note = cachedIndex?.entries.get(cleanFilename);
   if (!note) {
@@ -186,11 +201,12 @@ export async function saveVaultNote(filename: string, payload: {
   keywords?: string[];
   priority?: string;
   due?: string;
+  model?: string;
   content: string;
 }) {
   await ensureVaultDir();
-  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
-  const filePath = path.join(getVaultDir(), cleanFilename);
+  const filePath = resolveVaultFilePath(filename);
+  const cleanFilename = path.basename(filePath);
 
   let existingFrontmatter: Record<string, any> = {};
   let isNew = !await fs.pathExists(filePath);
@@ -225,6 +241,9 @@ export async function saveVaultNote(filename: string, payload: {
   if (payload.due !== undefined || existingFrontmatter.due) {
     frontmatter.due = payload.due !== undefined ? payload.due : existingFrontmatter.due;
   }
+  if (payload.model !== undefined || existingFrontmatter.model) {
+    frontmatter.model = payload.model !== undefined ? payload.model : existingFrontmatter.model;
+  }
 
   const newRawContent = matter.stringify(payload.content, frontmatter);
   await fs.writeFile(filePath, newRawContent, 'utf-8');
@@ -241,8 +260,8 @@ export async function saveVaultNote(filename: string, payload: {
 
 export async function deleteVaultNote(filename: string) {
   await ensureVaultDir();
-  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
-  const filePath = path.join(getVaultDir(), cleanFilename);
+  const filePath = resolveVaultFilePath(filename);
+  const cleanFilename = path.basename(filePath);
 
   if (await fs.pathExists(filePath)) {
     await fs.remove(filePath);

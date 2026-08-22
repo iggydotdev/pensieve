@@ -16,7 +16,8 @@
     "dev:server": "tsx watch server/server.ts",
     "dev:client": "vite",
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
-    "build": "tsc && vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "tsc && vite build && npm run build:server",
     "preview": "vite preview",
     "tui": "tsx tui/index.tsx",
     "desktop": "electron electron/main.cjs",
@@ -32,6 +33,7 @@
     },
     "files": [
       "dist/**/*",
+      "dist-server/**/*",
       "electron/**/*",
       "server/**/*",
       "tui/**/*",

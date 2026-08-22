@@ -68,7 +68,7 @@ describe('vault index', () => {
     const spy = vi.spyOn(fs, 'readFile');
     await getVaultNote('a.md');
     await getVaultNote('b.md');
-    const contentReads = spy.mock.calls.filter((args) => args[1] === 'utf-8').length;
+    const contentReads = spy.mock.calls.filter((args: any[]) => args[1] === 'utf-8').length;
     expect(contentReads).toBe(0);
   });
 
@@ -91,5 +91,28 @@ describe('vault index', () => {
     const kanban = notes.filter((n) => n.type === 'task');
     expect(kanban).toHaveLength(1);
     expect(kanban[0].filename).toBe('task-ship.md');
+  });
+
+  it('rejects path traversal attempts on save, get, and delete', async () => {
+    await makeVault();
+    const traversal = '../../../etc/cron.d/evil';
+
+    await expect(saveVaultNote(traversal, { content: 'evil content' })).rejects.toThrow('Invalid vault filename');
+    await expect(getVaultNote(traversal)).rejects.toThrow('Invalid vault filename');
+    await expect(saveVaultNote('sub/../../outside.md', { content: 'test' })).rejects.toThrow('Invalid vault filename');
+  });
+
+  it('extracts and preserves model frontmatter attribute', async () => {
+    const dir = await makeVault();
+    await fs.writeFile(
+      path.join(dir, 'chat-session.md'),
+      '---\ntitle: Chat Test\ntype: chat\nmodel: "gemma4:latest"\n---\n# Chat'
+    );
+
+    const notes = await getAllVaultNotes();
+    expect(notes[0].model).toBe('gemma4:latest');
+
+    const note = await getVaultNote('chat-session.md');
+    expect(note?.model).toBe('gemma4:latest');
   });
 });

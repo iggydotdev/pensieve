@@ -12,10 +12,10 @@ function startServer() {
     return;
   }
 
-  const serverPath = path.join(__dirname, '../server/server.ts');
-  serverProcess = spawn('npx', ['tsx', serverPath], {
+  const serverPath = path.join(__dirname, '../dist-server/server.js');
+  serverProcess = spawn(process.execPath, [serverPath], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: '3001' },
+    env: { ...process.env, PORT: '3001', ELECTRON_RUN_AS_NODE: '1' },
   });
 
   serverProcess.stdout.on('data', (data) => {
