@@ -16,6 +16,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useDictation } from '../hooks/useDictation';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 interface NoteEditorProps {
   note: NoteFile;
@@ -73,6 +75,29 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     setLastSavedTime(null);
   }, [note.filename, note.updatedAt]);
 
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState(false);
+
+  // Keyboard shortcut: Ctrl+S / Cmd+S
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        handleManualSave();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [title, type, status, tagsInput, keywordsInput, priority, due, content]);
+
+  // Debounced Auto-Save effect (3s)
+  useEffect(() => {
+    if (!autoSaveEnabled || content === note.content) return;
+    const timer = setTimeout(() => {
+      handleManualSave();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [content, autoSaveEnabled]);
+
   const handleManualSave = async () => {
     setIsSaving(true);
     const tags = tagsInput.split(',').map((t) => t.trim()).filter(Boolean);
@@ -97,80 +122,71 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     }
   };
 
-  // Helper function to render text with clickable [[WikiLinks]]
+  // Helper function to preprocess [[WikiLinks]] and render via ReactMarkdown + GFM
   const renderFormattedMarkdown = (text: string) => {
-    // Regex for [[wiki-link]]
-    const parts = text.split(/(\[\[[^\]]+\]\])/g);
+    // Preprocess [[wiki-link]] or [[wiki-link.md|label]] -> [label](wikilink:filename.md)
+    const processedText = text.replace(/\[\[([^\]]+)\]\]/g, (match, inner) => {
+      let target = inner.trim();
+      let label = target;
+      if (target.includes('|')) {
+        const parts = target.split('|');
+        target = parts[0].trim();
+        label = parts[1].trim();
+      }
+      const cleanTarget = target.endsWith('.md') ? target : `${target}.md`;
+      return `[${label}](wikilink:${cleanTarget})`;
+    });
 
     return (
       <div className="prose prose-invert max-w-none text-slate-200 text-sm leading-relaxed space-y-3">
-        {parts.map((part, idx) => {
-          if (part.startsWith('[[') && part.endsWith(']]')) {
-            const rawTarget = part.slice(2, -2).trim();
-            const targetFilename = rawTarget.endsWith('.md') ? rawTarget : `${rawTarget}.md`;
-            return (
-              <span
-                key={idx}
-                onClick={() => onNavigateToNote(targetFilename)}
-                className="wikilink inline-flex items-center gap-1 mx-0.5"
-                title={`Navigate to ${targetFilename}`}
-              >
-                <Link2 className="w-3 h-3 inline" />
-                {rawTarget}
-              </span>
-            );
-          }
-
-          // Basic headers and paragraph splitting
-          const lines = part.split('\n');
-          return lines.map((line, lIdx) => {
-            if (line.startsWith('# ')) {
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            a: ({ href, children }) => {
+              if (href?.startsWith('wikilink:')) {
+                const targetFilename = href.replace('wikilink:', '');
+                return (
+                  <span
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigateToNote(targetFilename);
+                    }}
+                    className="wikilink inline-flex items-center gap-1 mx-0.5"
+                    title={`Navigate to ${targetFilename}`}
+                  >
+                    <Link2 className="w-3 h-3 inline" />
+                    {children}
+                  </span>
+                );
+              }
               return (
-                <h1 key={`${idx}-${lIdx}`} className="text-xl font-bold text-white border-b border-slate-800 pb-2 mt-4">
-                  {line.substring(2)}
-                </h1>
+                <a href={href} target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">
+                  {children}
+                </a>
               );
-            }
-            if (line.startsWith('## ')) {
-              return (
-                <h2 key={`${idx}-${lIdx}`} className="text-lg font-semibold text-purple-200 mt-3">
-                  {line.substring(3)}
-                </h2>
+            },
+            code: ({ inline, className, children, ...props }: any) => {
+              return inline ? (
+                <code className="bg-slate-800 text-purple-300 px-1.5 py-0.5 rounded text-xs font-mono" {...props}>
+                  {children}
+                </code>
+              ) : (
+                <pre className="bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs font-mono overflow-x-auto text-slate-200 my-2">
+                  <code {...props}>{children}</code>
+                </pre>
               );
-            }
-            if (line.startsWith('### ')) {
-              return (
-                <h3 key={`${idx}-${lIdx}`} className="text-md font-medium text-purple-300 mt-2">
-                  {line.substring(4)}
-                </h3>
-              );
-            }
-            if (line.startsWith('- [ ] ')) {
-              return (
-                <div key={`${idx}-${lIdx}`} className="flex items-center gap-2 text-slate-300 ml-2">
-                  <input type="checkbox" disabled className="rounded bg-slate-900 border-slate-700" />
-                  <span>{line.substring(6)}</span>
-                </div>
-              );
-            }
-            if (line.startsWith('- [x] ') || line.startsWith('- [X] ')) {
-              return (
-                <div key={`${idx}-${lIdx}`} className="flex items-center gap-2 text-slate-400 line-through ml-2">
-                  <input type="checkbox" checked disabled className="rounded bg-slate-900 border-slate-700" />
-                  <span>{line.substring(6)}</span>
-                </div>
-              );
-            }
-            if (line.startsWith('- ')) {
-              return (
-                <li key={`${idx}-${lIdx}`} className="ml-4 list-disc text-slate-300">
-                  {line.substring(2)}
-                </li>
-              );
-            }
-            return <React.Fragment key={`${idx}-${lIdx}`}>{line}{lIdx < lines.length - 1 && <br />}</React.Fragment>;
-          });
-        })}
+            },
+            table: ({ children }) => (
+              <div className="overflow-x-auto my-3">
+                <table className="w-full border-collapse border border-slate-800 text-xs">{children}</table>
+              </div>
+            ),
+            th: ({ children }) => <th className="bg-slate-900 border border-slate-800 px-3 py-1.5 text-left font-semibold text-purple-300">{children}</th>,
+            td: ({ children }) => <td className="border border-slate-800 px-3 py-1.5 text-slate-300">{children}</td>,
+          }}
+        >
+          {processedText}
+        </ReactMarkdown>
       </div>
     );
   };

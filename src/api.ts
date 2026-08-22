@@ -8,6 +8,12 @@ export async function fetchVault(): Promise<NoteMetadata[]> {
   return res.json();
 }
 
+export async function searchVaultApi(query: string): Promise<NoteMetadata[]> {
+  const res = await fetch(`${API_BASE}/vault/search?q=${encodeURIComponent(query)}`);
+  if (!res.ok) throw new Error('Failed to search vault notes');
+  return res.json();
+}
+
 export async function fetchNote(filename: string): Promise<NoteFile> {
   const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`);
   if (!res.ok) throw new Error(`Failed to fetch note ${filename}`);

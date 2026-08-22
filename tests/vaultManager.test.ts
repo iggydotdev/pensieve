@@ -17,11 +17,14 @@ async function makeTempDir() {
   return dir;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   process.env.GIT_AUTHOR_NAME = 'Pensieve Test';
   process.env.GIT_AUTHOR_EMAIL = 'test@pensieve.local';
   process.env.GIT_COMMITTER_NAME = 'Pensieve Test';
   process.env.GIT_COMMITTER_EMAIL = 'test@pensieve.local';
+  try {
+    await switchVault('default');
+  } catch {}
 });
 
 afterEach(() => {

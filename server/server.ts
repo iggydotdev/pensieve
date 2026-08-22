@@ -6,6 +6,7 @@ import {
   getVaultNote,
   saveVaultNote,
   deleteVaultNote,
+  searchVaultNotes,
 } from './vaultService';
 import { buildVaultGraph } from './graphService';
 import {
@@ -67,6 +68,16 @@ app.get('/api/vault', async (req, res) => {
     res.json(notes);
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to read vault' });
+  }
+});
+
+app.get('/api/vault/search', async (req, res) => {
+  try {
+    const query = (req.query.q as string) || '';
+    const notes = await searchVaultNotes(query);
+    res.json(notes);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Search failed' });
   }
 });
 

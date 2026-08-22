@@ -10,6 +10,7 @@ import {
   loadVaultIndex,
   normalizeVaultType,
   saveVaultNote,
+  searchVaultNotes,
 } from '../server/vaultService';
 
 async function makeVault() {
@@ -114,5 +115,18 @@ describe('vault index', () => {
 
     const note = await getVaultNote('chat-session.md');
     expect(note?.model).toBe('gemma4:latest');
+  });
+
+  it('performs full-text search across note title, tags, and body content', async () => {
+    const dir = await makeVault();
+    await fs.writeFile(path.join(dir, 'a.md'), '---\ntitle: Roadmap\ntags: [product]\n---\n# Roadmap\n');
+    await fs.writeFile(
+      path.join(dir, 'b.md'),
+      '---\ntitle: Architecture\ntags: [tech]\n---\n# System Architecture\nUses local Ollama RAG memory index.'
+    );
+
+    const results = await searchVaultNotes('Ollama');
+    expect(results).toHaveLength(1);
+    expect(results[0].filename).toBe('b.md');
   });
 });

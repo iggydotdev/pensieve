@@ -11,6 +11,7 @@ exports.extractWikiLinks = extractWikiLinks;
 exports.invalidateVaultIndex = invalidateVaultIndex;
 exports.loadVaultIndex = loadVaultIndex;
 exports.getAllVaultNotes = getAllVaultNotes;
+exports.searchVaultNotes = searchVaultNotes;
 exports.getVaultNote = getVaultNote;
 exports.saveVaultNote = saveVaultNote;
 exports.deleteVaultNote = deleteVaultNote;
@@ -138,6 +139,34 @@ async function loadVaultIndex(force = false) {
 async function getAllVaultNotes() {
     const entries = await loadVaultIndex();
     return entries.map(toMetadata);
+}
+async function searchVaultNotes(query) {
+    const entries = await loadVaultIndex();
+    const cleanQ = query.trim().toLowerCase();
+    if (!cleanQ)
+        return entries.map(toMetadata);
+    const tokens = cleanQ.split(/\s+/).filter((t) => t.length > 0);
+    const scored = entries.map((entry) => {
+        let score = 0;
+        const titleLower = entry.title.toLowerCase();
+        const filenameLower = entry.filename.toLowerCase();
+        const bodyLower = entry.content.toLowerCase();
+        tokens.forEach((t) => {
+            if (titleLower.includes(t) || filenameLower.includes(t))
+                score += 5;
+            if (entry.tags.some((tag) => tag.toLowerCase().includes(t)))
+                score += 3;
+            if (entry.keywords.some((k) => k.toLowerCase().includes(t)))
+                score += 2;
+            if (bodyLower.includes(t))
+                score += 1;
+        });
+        return { entry, score };
+    });
+    return scored
+        .filter((s) => s.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map((s) => toMetadata(s.entry));
 }
 async function getVaultNote(filename) {
     const filePath = resolveVaultFilePath(filename);

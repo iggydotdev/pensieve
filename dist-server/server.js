@@ -42,6 +42,16 @@ app.get('/api/vault', async (req, res) => {
         res.status(500).json({ error: err.message || 'Failed to read vault' });
     }
 });
+app.get('/api/vault/search', async (req, res) => {
+    try {
+        const query = req.query.q || '';
+        const notes = await (0, vaultService_1.searchVaultNotes)(query);
+        res.json(notes);
+    }
+    catch (err) {
+        res.status(500).json({ error: err.message || 'Search failed' });
+    }
+});
 app.get('/api/vault/:filename', async (req, res) => {
     try {
         const note = await (0, vaultService_1.getVaultNote)(req.params.filename);

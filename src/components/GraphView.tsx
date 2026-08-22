@@ -100,6 +100,10 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
       const currentZoom = zoomRef.current;
       const currentPan = panRef.current;
 
+      // O(1) node lookup map per frame
+      const nodeMap = new Map<string, SimNode>();
+      simNodes.forEach((n) => nodeMap.set(n.id, n));
+
       // ── Physics Step ──
       alpha = Math.max(alpha * 0.995, 0.005); // Cool down slowly
 
@@ -122,8 +126,8 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
 
       // Attraction along links
       for (const link of links) {
-        const src = simNodes.find(n => n.id === link.source);
-        const tgt = simNodes.find(n => n.id === link.target);
+        const src = nodeMap.get(link.source);
+        const tgt = nodeMap.get(link.target);
         if (!src || !tgt) continue;
         const dx = tgt.x - src.x;
         const dy = tgt.y - src.y;
@@ -167,8 +171,8 @@ export const GraphView: React.FC<GraphViewProps> = ({ nodes, links, onSelectNode
 
       // Draw links
       for (const link of links) {
-        const src = simNodes.find(n => n.id === link.source);
-        const tgt = simNodes.find(n => n.id === link.target);
+        const src = nodeMap.get(link.source);
+        const tgt = nodeMap.get(link.target);
         if (!src || !tgt) continue;
 
         const isHighlighted = hovered && (hovered.id === src.id || hovered.id === tgt.id);

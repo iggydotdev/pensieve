@@ -61,6 +61,8 @@
     "lucide-react": "^0.479.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "simple-git": "^3.27.0",
     "tldraw": "^5.3.1",
     "tsx": "^4.19.3"

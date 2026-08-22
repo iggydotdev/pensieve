@@ -14,6 +14,7 @@ import {
   switchVaultApi,
   createVaultApi,
   syncGitRemoteApi,
+  searchVaultApi,
 } from './api';
 import { Header } from './components/Header';
 import { Sidebar, ViewMode } from './components/Sidebar';
@@ -86,6 +87,24 @@ export const App: React.FC = () => {
   useEffect(() => {
     loadVaultData();
   }, []);
+
+  // Debounced Full-Text Search Effect
+  useEffect(() => {
+    if (!searchTerm.trim()) {
+      fetchVault().then((vaultList) => setNotes(vaultList)).catch(() => {});
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const searchResults = await searchVaultApi(searchTerm);
+        setNotes(searchResults);
+      } catch (err) {
+        console.error('Full-text search error:', err);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   // Fetch full details of active note when selection changes
   useEffect(() => {
