@@ -42,8 +42,13 @@ export function normalizeVaultType(raw: unknown): VaultItemType {
   return 'note';
 }
 
+import { getActiveVaultDirSync } from './vaultManager';
+
 export function getVaultDir(): string {
-  return path.resolve(process.env.PENSIEVE_VAULT_DIR || path.join(process.cwd(), 'vault'));
+  if (process.env.PENSIEVE_VAULT_DIR) {
+    return path.resolve(process.env.PENSIEVE_VAULT_DIR);
+  }
+  return getActiveVaultDirSync();
 }
 
 export async function ensureVaultDir() {

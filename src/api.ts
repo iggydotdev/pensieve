@@ -1,4 +1,4 @@
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel, VaultItemType } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel, VaultItemType, VaultConfig, VaultsListResponse } from './types';
 
 const API_BASE = '/api';
 
@@ -66,6 +66,61 @@ export async function createCheckpoint(message?: string) {
     body: JSON.stringify({ message }),
   });
   if (!res.ok) throw new Error('Failed to create checkpoint');
+  return res.json();
+}
+
+// Vault Management API
+export async function fetchVaults(): Promise<VaultsListResponse> {
+  const res = await fetch(`${API_BASE}/vaults`);
+  if (!res.ok) throw new Error('Failed to fetch vaults');
+  return res.json();
+}
+
+export async function switchVaultApi(id: string): Promise<{ success: boolean; activeVault: VaultConfig }> {
+  const res = await fetch(`${API_BASE}/vaults/switch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) throw new Error('Failed to switch vault');
+  return res.json();
+}
+
+export async function createVaultApi(payload: { name: string; path?: string; remoteUrl?: string }): Promise<{ success: boolean; vault: VaultConfig }> {
+  const res = await fetch(`${API_BASE}/vaults`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to create vault');
+  return res.json();
+}
+
+export async function deleteVaultApi(id: string): Promise<{ success: boolean }> {
+  const res = await fetch(`${API_BASE}/vaults/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error('Failed to delete vault');
+  return res.json();
+}
+
+export async function setGitRemoteApi(url: string, vaultId?: string): Promise<{ success: boolean }> {
+  const res = await fetch(`${API_BASE}/git/remote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, vaultId }),
+  });
+  if (!res.ok) throw new Error('Failed to set Git remote');
+  return res.json();
+}
+
+export async function syncGitRemoteApi(remoteName = 'origin', branch = 'main'): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/git/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ remoteName, branch }),
+  });
+  if (!res.ok) throw new Error('Failed to sync with Git remote');
   return res.json();
 }
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel, VaultItemType } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel, VaultItemType, VaultsListResponse } from './types';
 import {
   fetchVault,
   fetchNote,
@@ -10,6 +10,10 @@ import {
   fetchGitLog,
   fetchOllamaModels,
   fetchMemoryIndex,
+  fetchVaults,
+  switchVaultApi,
+  createVaultApi,
+  syncGitRemoteApi,
 } from './api';
 import { Header } from './components/Header';
 import { Sidebar, ViewMode } from './components/Sidebar';
@@ -45,16 +49,20 @@ export const App: React.FC = () => {
   });
   const [memoryIndex, setMemoryIndex] = useState<MemoryIndex | null>(null);
 
+  // Multi-Vault State
+  const [vaultsData, setVaultsData] = useState<VaultsListResponse | null>(null);
+
   // Load vault list, graph, git status, and Ollama agent status
   const loadVaultData = useCallback(async () => {
     try {
-      const [vaultList, graph, status, log, ollama, memIndex] = await Promise.all([
+      const [vaultList, graph, status, log, ollama, memIndex, vaultsList] = await Promise.all([
         fetchVault(),
         fetchGraph(),
         fetchGitStatus(),
         fetchGitLog(40),
         fetchOllamaModels().catch(() => ({ available: false, models: [] })),
         fetchMemoryIndex().catch(() => null),
+        fetchVaults().catch(() => null),
       ]);
 
       setNotes(vaultList);
@@ -63,6 +71,7 @@ export const App: React.FC = () => {
       setGitCommits(log);
       setOllamaStatus(ollama);
       setMemoryIndex(memIndex);
+      if (vaultsList) setVaultsData(vaultsList);
 
       if (!activeFilename && vaultList.length > 0) {
         setActiveFilename(vaultList[0].filename);
@@ -90,6 +99,37 @@ export const App: React.FC = () => {
         console.error(`Failed to fetch note ${activeFilename}:`, err);
       });
   }, [activeFilename]);
+
+  const handleSwitchVault = async (vaultId: string) => {
+    setIsLoading(true);
+    try {
+      await switchVaultApi(vaultId);
+      setActiveFilename(null);
+      setActiveNote(null);
+      await loadVaultData();
+    } catch (err) {
+      console.error('Failed to switch vault:', err);
+      setIsLoading(false);
+    }
+  };
+
+  const handleCreateVault = async (name: string, customPath?: string, remoteUrl?: string) => {
+    setIsLoading(true);
+    try {
+      await createVaultApi({ name, path: customPath, remoteUrl });
+      setActiveFilename(null);
+      setActiveNote(null);
+      await loadVaultData();
+    } catch (err) {
+      console.error('Failed to create vault:', err);
+      setIsLoading(false);
+    }
+  };
+
+  const handleSyncGitRemote = async () => {
+    await syncGitRemoteApi();
+    await loadVaultData();
+  };
 
   // When opening the whiteboard view, land on a board if the current file isn't one
   useEffect(() => {
@@ -211,6 +251,10 @@ export const App: React.FC = () => {
       {/* Top Header */}
       <Header
         gitStatus={gitStatus}
+        vaultsData={vaultsData}
+        onSwitchVault={handleSwitchVault}
+        onCreateVault={handleCreateVault}
+        onSyncGitRemote={handleSyncGitRemote}
         onRefresh={loadVaultData}
         onQuickCreate={handleQuickCreate}
         onToggleAgentDrawer={() => setIsAgentDrawerOpen(!isAgentDrawerOpen)}

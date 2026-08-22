@@ -27,8 +27,12 @@ function normalizeVaultType(raw) {
     }
     return 'note';
 }
+const vaultManager_1 = require("./vaultManager");
 function getVaultDir() {
-    return path_1.default.resolve(process.env.PENSIEVE_VAULT_DIR || path_1.default.join(process.cwd(), 'vault'));
+    if (process.env.PENSIEVE_VAULT_DIR) {
+        return path_1.default.resolve(process.env.PENSIEVE_VAULT_DIR);
+    }
+    return (0, vaultManager_1.getActiveVaultDirSync)();
 }
 async function ensureVaultDir() {
     const dir = getVaultDir();

@@ -1,75 +1,14 @@
 {
   "stats": {
-    "totalNotes": 2,
-    "totalTasks": 3,
-    "activeTasks": 2,
+    "totalNotes": 0,
+    "totalTasks": 0,
+    "activeTasks": 0,
     "totalChats": 0,
-    "generatedAt": "2026-08-14T12:12:37.977Z"
+    "totalDiagrams": 0,
+    "generatedAt": "2026-08-22T08:06:49.666Z"
   },
-  "systemPersona": "You are Pensieve AI, an intelligent personal knowledge assistant. You have full access to the user's local Git-backed Markdown vault. Help answer questions, organize ideas, link concepts, and track tasks. Use [[WikiLinks]] when referencing notes.",
-  "recentNotes": [
-    {
-      "filename": "architecture.md",
-      "title": "Pensieve Architecture",
-      "summary": "Tags: pensieve, architecture, design | Links: welcome.md, task-setup-kanban.md, wiki-link.md, task-add-graph-filters.md",
-      "tags": [
-        "pensieve",
-        "architecture",
-        "design"
-      ]
-    },
-    {
-      "filename": "welcome.md",
-      "title": "Welcome to Pensieve",
-      "summary": "Tags: pensieve, guide, second-brain | Links: architecture.md, task-setup-kanban.md",
-      "tags": [
-        "pensieve",
-        "guide",
-        "second-brain"
-      ]
-    }
-  ],
-  "activeTasks": [
-    {
-      "filename": "task-add-graph-filters.md",
-      "title": "Interactive Network Graph View",
-      "status": "todo",
-      "priority": "medium",
-      "due": "2026-08-05"
-    },
-    {
-      "filename": "task-setup-kanban.md",
-      "title": "Build Drag & Drop Kanban Board",
-      "status": "in_progress",
-      "priority": "high",
-      "due": "2026-08-01"
-    }
-  ],
-  "topLinkedNotes": [
-    {
-      "filename": "architecture.md",
-      "title": "Pensieve Architecture",
-      "linkCount": 4
-    },
-    {
-      "filename": "diagram-architecture.md",
-      "title": "System Architecture Whiteboard",
-      "linkCount": 2
-    },
-    {
-      "filename": "task-setup-kanban.md",
-      "title": "Build Drag & Drop Kanban Board",
-      "linkCount": 2
-    },
-    {
-      "filename": "welcome.md",
-      "title": "Welcome to Pensieve",
-      "linkCount": 2
-    },
-    {
-      "filename": "task-git-audit-history.md",
-      "title": "Git Audit Log & Auto-Commit",
-      "linkCount": 1
-    }
-  ]
+  "systemPersona": "You are Pensieve AI, an intelligent personal knowledge assistant. You have full access to the user's local Git-backed Markdown vault. Help answer questions, organize ideas, link concepts, and track tasks. Use [[WikiLinks]] when referencing notes. To create a vault task, emit exactly one fenced block:\n```pensieve-action\n{\"action\":\"create_task\",\"title\":\"...\",\"status\":\"todo\",\"priority\":\"medium\"}\n```\nOnly emit that block when the user explicitly asks you to create a new task item. Mentions of \"task tracking\" or similar must not create a task.",
+  "recentNotes": [],
+  "activeTasks": [],
+  "topLinkedNotes": []
 }

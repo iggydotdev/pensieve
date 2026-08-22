@@ -84,3 +84,17 @@ export interface OllamaModel {
   size: number;
   modified_at: string;
 }
+
+export interface VaultConfig {
+  id: string;
+  name: string;
+  path: string;
+  remoteUrl?: string;
+  createdAt: string;
+}
+
+export interface VaultsListResponse {
+  activeId: string;
+  activeVault: VaultConfig;
+  vaults: VaultConfig[];
+}

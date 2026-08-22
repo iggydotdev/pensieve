@@ -21,6 +21,18 @@ import {
   sendOllamaChatMessage,
   saveChatToVault,
 } from './agentService';
+import {
+  getAllVaults,
+  switchVault,
+  createOrAddVault,
+  removeVault,
+  updateVaultRemote,
+} from './vaultManager';
+import {
+  getGitRemotes,
+  setGitRemote,
+  syncGitRemote,
+} from './gitService';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -123,6 +135,77 @@ app.post('/api/git/checkpoint', async (req, res) => {
   try {
     const message = req.body.message;
     const result = await gitManualCheckpoint(message);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/git/remotes', async (req, res) => {
+  try {
+    const remotes = await getGitRemotes();
+    res.json(remotes);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/git/remote', async (req, res) => {
+  try {
+    const { url, name, vaultId } = req.body;
+    const result = await setGitRemote(url, name || 'origin');
+    if (vaultId) {
+      await updateVaultRemote(vaultId, url);
+    }
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/git/sync', async (req, res) => {
+  try {
+    const { remoteName, branch } = req.body || {};
+    const result = await syncGitRemote(remoteName || 'origin', branch || 'main');
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Multi-Vault Management API
+app.get('/api/vaults', async (req, res) => {
+  try {
+    const data = await getAllVaults();
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults/switch', async (req, res) => {
+  try {
+    const { id } = req.body;
+    const result = await switchVault(id);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults', async (req, res) => {
+  try {
+    const { name, path: customPath, remoteUrl } = req.body;
+    const result = await createOrAddVault(name, customPath, remoteUrl);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/vaults/:id', async (req, res) => {
+  try {
+    const result = await removeVault(req.params.id);
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });

@@ -2,8 +2,13 @@ import simpleGit, { SimpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs-extra';
 
+import { getActiveVaultDirSync } from './vaultManager';
+
 export function getVaultPath(): string {
-  return path.resolve(process.env.PENSIEVE_VAULT_DIR || path.join(process.cwd(), 'vault'));
+  if (process.env.PENSIEVE_VAULT_DIR) {
+    return path.resolve(process.env.PENSIEVE_VAULT_DIR);
+  }
+  return getActiveVaultDirSync();
 }
 
 export function getGit(): SimpleGit {
@@ -151,5 +156,76 @@ export async function getGitLog(limit: number = 30) {
     }));
   } catch (err: any) {
     return [];
+  }
+}
+
+export async function getGitRemotes() {
+  try {
+    await initGitRepo();
+    const remotes = await getGit().getRemotes(true);
+    return remotes;
+  } catch (err: any) {
+    return [];
+  }
+}
+
+export async function setGitRemote(remoteUrl: string, remoteName = 'origin') {
+  try {
+    await initGitRepo();
+    const git = getGit();
+    const remotes = await git.getRemotes(true);
+    const existing = remotes.find((r) => r.name === remoteName);
+
+    if (existing) {
+      await git.remote(['set-url', remoteName, remoteUrl]);
+    } else {
+      await git.addRemote(remoteName, remoteUrl);
+    }
+    return { success: true, remoteName, remoteUrl };
+  } catch (err: any) {
+    return { success: false, error: err?.message || String(err) };
+  }
+}
+
+export async function syncGitRemote(remoteName = 'origin', branch = 'main') {
+  try {
+    await initGitRepo();
+    const git = getGit();
+
+    // Auto-commit uncommitted changes before sync
+    await gitManualCheckpoint('Auto-checkpoint before remote sync');
+
+    const remotes = await git.getRemotes(true);
+    if (!remotes.some((r) => r.name === remoteName)) {
+      return { success: false, error: `Remote '${remoteName}' is not configured for this vault.` };
+    }
+
+    let pullSuccess = false;
+    let pushSuccess = false;
+    let details = '';
+
+    try {
+      await git.pull(remoteName, branch, { '--no-rebase': null });
+      pullSuccess = true;
+    } catch (pullErr: any) {
+      // Pull might fail if branch doesn't exist yet on remote, attempt fetch/push
+      details += `Pull note: ${pullErr?.message || pullErr}. `;
+    }
+
+    try {
+      await git.push(remoteName, branch, { '-u': null });
+      pushSuccess = true;
+    } catch (pushErr: any) {
+      details += `Push error: ${pushErr?.message || pushErr}`;
+    }
+
+    return {
+      success: pushSuccess || pullSuccess,
+      pullSuccess,
+      pushSuccess,
+      message: pushSuccess ? `Successfully synced vault with ${remoteName}/${branch}` : `Sync status: ${details}`,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || String(err) };
   }
 }

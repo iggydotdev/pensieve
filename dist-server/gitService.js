@@ -10,11 +10,18 @@ exports.gitAutoCommit = gitAutoCommit;
 exports.gitManualCheckpoint = gitManualCheckpoint;
 exports.getGitStatus = getGitStatus;
 exports.getGitLog = getGitLog;
+exports.getGitRemotes = getGitRemotes;
+exports.setGitRemote = setGitRemote;
+exports.syncGitRemote = syncGitRemote;
 const simple_git_1 = __importDefault(require("simple-git"));
 const path_1 = __importDefault(require("path"));
 const fs_extra_1 = __importDefault(require("fs-extra"));
+const vaultManager_1 = require("./vaultManager");
 function getVaultPath() {
-    return path_1.default.resolve(process.env.PENSIEVE_VAULT_DIR || path_1.default.join(process.cwd(), 'vault'));
+    if (process.env.PENSIEVE_VAULT_DIR) {
+        return path_1.default.resolve(process.env.PENSIEVE_VAULT_DIR);
+    }
+    return (0, vaultManager_1.getActiveVaultDirSync)();
 }
 function getGit() {
     return (0, simple_git_1.default)({ baseDir: getVaultPath() });
@@ -145,5 +152,72 @@ async function getGitLog(limit = 30) {
     }
     catch (err) {
         return [];
+    }
+}
+async function getGitRemotes() {
+    try {
+        await initGitRepo();
+        const remotes = await getGit().getRemotes(true);
+        return remotes;
+    }
+    catch (err) {
+        return [];
+    }
+}
+async function setGitRemote(remoteUrl, remoteName = 'origin') {
+    try {
+        await initGitRepo();
+        const git = getGit();
+        const remotes = await git.getRemotes(true);
+        const existing = remotes.find((r) => r.name === remoteName);
+        if (existing) {
+            await git.remote(['set-url', remoteName, remoteUrl]);
+        }
+        else {
+            await git.addRemote(remoteName, remoteUrl);
+        }
+        return { success: true, remoteName, remoteUrl };
+    }
+    catch (err) {
+        return { success: false, error: err?.message || String(err) };
+    }
+}
+async function syncGitRemote(remoteName = 'origin', branch = 'main') {
+    try {
+        await initGitRepo();
+        const git = getGit();
+        // Auto-commit uncommitted changes before sync
+        await gitManualCheckpoint('Auto-checkpoint before remote sync');
+        const remotes = await git.getRemotes(true);
+        if (!remotes.some((r) => r.name === remoteName)) {
+            return { success: false, error: `Remote '${remoteName}' is not configured for this vault.` };
+        }
+        let pullSuccess = false;
+        let pushSuccess = false;
+        let details = '';
+        try {
+            await git.pull(remoteName, branch, { '--no-rebase': null });
+            pullSuccess = true;
+        }
+        catch (pullErr) {
+            // Pull might fail if branch doesn't exist yet on remote, attempt fetch/push
+            details += `Pull note: ${pullErr?.message || pullErr}. `;
+        }
+        try {
+            await git.push(remoteName, branch, { '-u': null });
+            pushSuccess = true;
+        }
+        catch (pushErr) {
+            details += `Push error: ${pushErr?.message || pushErr}`;
+        }
+        return {
+            success: pushSuccess || pullSuccess,
+            pullSuccess,
+            pushSuccess,
+            message: pushSuccess ? `Successfully synced vault with ${remoteName}/${branch}` : `Sync status: ${details}`,
+        };
+    }
+    catch (err) {
+        return { success: false, error: err?.message || String(err) };
     }
 }
