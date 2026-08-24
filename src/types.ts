@@ -1,3 +1,30 @@
+export interface Document {
+  id: string;
+  path: string;
+  title: string;
+  content: string;
+  tags: string[];
+  links: string[];
+  frontmatter: Record<string, any>;
+  updatedAt: Date;
+  commitHash: string;
+}
+
+export interface IndexStructures {
+  fullTextSearch: Record<string, any>;
+  knowledgeGraph: {
+    nodes: any[];
+    links: any[];
+  };
+  embeddings: any[];
+}
+
+export interface IndexState {
+  repositoryCommit: string;
+  indexedAt: Date;
+  structure: IndexStructures;
+}
+
 export type VaultItemType = 'note' | 'task' | 'chat' | 'diagram';
 
 export interface NoteMetadata {
