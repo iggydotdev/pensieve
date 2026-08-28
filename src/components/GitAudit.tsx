@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { GitCommit as GitCommitType } from '../types';
-import { History, GitCommit, GitBranch, RefreshCw, Send, CheckCircle2, Shield } from 'lucide-react';
-import { createCheckpoint } from '../api';
+import { History, GitCommit, GitBranch, RefreshCw, Send, CheckCircle2, Shield, Database, Activity } from 'lucide-react';
+import { createCheckpoint, runFullIndex, runIncrementalIndex } from '../api';
 
 interface GitAuditProps {
   commits: GitCommitType[];
@@ -12,6 +12,7 @@ export const GitAudit: React.FC<GitAuditProps> = ({ commits, onRefresh }) => {
   const [customMsg, setCustomMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusAlert, setStatusAlert] = useState<string | null>(null);
+  const [indexingStatus, setIndexingStatus] = useState<'idle' | 'full' | 'incremental'>('idle');
 
   const handleCheckpoint = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +30,42 @@ export const GitAudit: React.FC<GitAuditProps> = ({ commits, onRefresh }) => {
       setStatusAlert(`Error: ${err.message}`);
     } finally {
       setIsSubmitting(false);
+      setTimeout(() => setStatusAlert(null), 4000);
+    }
+  };
+
+  const handleFullIndex = async () => {
+    setIndexingStatus('full');
+    try {
+      const res = await runFullIndex();
+      if (res.success) {
+        setStatusAlert(`Full index completed: ${res.message}`);
+        onRefresh(); // Refresh to show updated state
+      } else {
+        setStatusAlert(`Error: ${res.message}`);
+      }
+    } catch (err: any) {
+      setStatusAlert(`Error: ${err.message}`);
+    } finally {
+      setIndexingStatus('idle');
+      setTimeout(() => setStatusAlert(null), 4000);
+    }
+  };
+
+  const handleIncrementalIndex = async () => {
+    setIndexingStatus('incremental');
+    try {
+      const res = await runIncrementalIndex();
+      if (res.success) {
+        setStatusAlert(`Incremental index completed: ${res.message}`);
+        onRefresh(); // Refresh to show updated state
+      } else {
+        setStatusAlert(`Error: ${res.message}`);
+      }
+    } catch (err: any) {
+      setStatusAlert(`Error: ${err.message}`);
+    } finally {
+      setIndexingStatus('idle');
       setTimeout(() => setStatusAlert(null), 4000);
     }
   };
@@ -54,6 +91,38 @@ export const GitAudit: React.FC<GitAuditProps> = ({ commits, onRefresh }) => {
           <RefreshCw className="w-3.5 h-3.5" />
           Refresh Log
         </button>
+      </div>
+
+      {/* Indexing Controls */}
+      <div className="mb-6 p-4 rounded-2xl border border-purple-500/30 bg-purple-950/10 glass-panel">
+        <div className="flex items-center gap-2 mb-3">
+          <Database className="w-5 h-5 text-purple-400" />
+          <h3 className="text-sm font-semibold text-purple-300">Index Management</h3>
+        </div>
+        
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={handleFullIndex}
+            disabled={indexingStatus === 'full'}
+            className="px-3 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-medium text-xs rounded-lg shadow-lg transition-all active:scale-95 flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            Full Index
+          </button>
+          
+          <button
+            onClick={handleIncrementalIndex}
+            disabled={indexingStatus === 'incremental'}
+            className="px-3 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-medium text-xs rounded-lg shadow-lg transition-all active:scale-95 flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            Incremental Index
+          </button>
+        </div>
+        
+        <p className="text-xs text-slate-400 mt-2">
+          Full index rebuilds all documents. Incremental sync only processes changed files.
+        </p>
       </div>
 
       {/* Manual Checkpoint Box */}

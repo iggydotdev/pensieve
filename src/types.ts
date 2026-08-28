@@ -25,6 +25,16 @@ export interface IndexState {
   structure: IndexStructures;
 }
 
+export interface KnowledgeSource {
+  documentId: string;
+  path: string;
+  title: string;
+  contentPreview: string;
+  commitHash: string;
+  relevanceScore?: number;
+  type: 'document' | 'embedding' | 'graph';
+}
+
 export type VaultItemType = 'note' | 'task' | 'chat' | 'diagram';
 
 export interface NoteMetadata {

@@ -2,6 +2,7 @@ import * as express from 'express';
 import { Api } from '../api';
 import { GitService } from './gitService';
 import { IndexerService } from './indexerService';
+import { KnowledgeService } from '../services/knowledgeService';
 import * as path from 'path';
 import { MemoryIndex } from '../types';
 
@@ -22,6 +23,7 @@ export class Server {
     // 1. Initialize dependencies
     this.gitService = new GitService(rootDir);
     this.indexerService = new IndexerService(rootDir, this.gitService);
+    this.knowledgeService = new KnowledgeService(this.gitService, this.indexerService);
 
     this.setupRoutes();
   }
@@ -80,6 +82,36 @@ export class Server {
         return res.status(500).json({ 
             success: false, 
             message: `Failed to update index incrementally: ${error.message}` 
+        });
+      }
+    });
+
+    /**
+     * Endpoint to execute a knowledge query.
+     * POST /api/knowledge/query
+     */
+    this.apiRoutes.post('/knowledge/query', async (req, res) => {
+      try {
+        console.log('[SERVER] Received request for KNOWLEDGE QUERY.');
+        const { query } = req.body;
+        
+        if (!query || typeof query !== 'string') {
+          return res.status(400).json({ 
+            success: false, 
+            message: "Query parameter is required and must be a string" 
+          });
+        }
+        
+        const result = await this.knowledgeService.query(query);
+        return res.status(200).json({ 
+            success: true, 
+            ...result 
+        });
+      } catch (error: any) {
+        console.error('[SERVER] Knowledge query failed:', error.message);
+        return res.status(500).json({ 
+            success: false, 
+            message: `Failed to execute knowledge query: ${error.message}` 
         });
       }
     });

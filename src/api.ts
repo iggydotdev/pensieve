@@ -1,4 +1,4 @@
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel, VaultItemType, VaultConfig, VaultsListResponse } from './types';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel, VaultItemType, VaultConfig, VaultsListResponse, IndexState, KnowledgeSource } from './types';
 
 const API_BASE = '/api';
 
@@ -165,5 +165,47 @@ export async function sendAgentChatMessage(payload: {
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw new Error('Failed to communicate with agent');
+  return res.json();
+}
+
+/**
+ * Trigger a full index rebuild
+ */
+export async function runFullIndex(): Promise<{ success: boolean; message: string; indexState?: IndexState }> {
+  const res = await fetch(`${API_BASE}/index/full`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error('Failed to run full index');
+  return res.json();
+}
+
+/**
+ * Trigger an incremental index update
+ */
+export async function runIncrementalIndex(): Promise<{ success: boolean; message: string; indexState?: IndexState }> {
+  const res = await fetch(`${API_BASE}/index/incremental`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error('Failed to run incremental index');
+  return res.json();
+}
+
+/**
+ * Execute a knowledge query
+ */
+export async function knowledgeQuery(query: string): Promise<{ 
+  success: boolean; 
+  answer: string; 
+  sources: KnowledgeSource[]; 
+  confidence: number;
+}> {
+  const res = await fetch(`${API_BASE}/knowledge/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query })
+  });
+  if (!res.ok) throw new Error('Failed to execute knowledge query');
   return res.json();
 }
