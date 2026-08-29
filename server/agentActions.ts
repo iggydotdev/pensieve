@@ -5,7 +5,15 @@ export interface CreateTaskAction {
   priority: 'low' | 'medium' | 'high' | 'urgent';
 }
 
-export type PensieveAction = CreateTaskAction;
+export interface ProposeChangeAction {
+  action: 'propose_change';
+  title?: string;
+  reason?: string;
+  targetFilename: string;
+  proposedContent: string;
+}
+
+export type PensieveAction = CreateTaskAction | ProposeChangeAction;
 
 const ACTION_FENCE = /```pensieve-action\s*\n([\s\S]*?)\n```/g;
 
@@ -35,7 +43,7 @@ function normalizePriority(raw: unknown): CreateTaskAction['priority'] {
 }
 
 /**
- * Structured tool calls from the model. Never inferred from free-text phrases.
+ * Structured tool calls from the model.
  */
 export function parsePensieveActions(text: string): PensieveAction[] {
   const actions: PensieveAction[] = [];
@@ -44,15 +52,28 @@ export function parsePensieveActions(text: string): PensieveAction[] {
   while ((match = fence.exec(text)) !== null) {
     try {
       const parsed = JSON.parse(match[1]);
-      if (!parsed || parsed.action !== 'create_task') continue;
-      const title = sanitizeTitle(parsed.title);
-      if (!title) continue;
-      actions.push({
-        action: 'create_task',
-        title,
-        status: normalizeStatus(parsed.status),
-        priority: normalizePriority(parsed.priority),
-      });
+      if (!parsed) continue;
+
+      if (parsed.action === 'create_task') {
+        const title = sanitizeTitle(parsed.title);
+        if (!title) continue;
+        actions.push({
+          action: 'create_task',
+          title,
+          status: normalizeStatus(parsed.status),
+          priority: normalizePriority(parsed.priority),
+        });
+      } else if (parsed.action === 'propose_change') {
+        if (parsed.targetFilename && parsed.proposedContent) {
+          actions.push({
+            action: 'propose_change',
+            title: parsed.title,
+            reason: parsed.reason,
+            targetFilename: String(parsed.targetFilename),
+            proposedContent: String(parsed.proposedContent),
+          });
+        }
+      }
     } catch {
       // Ignore malformed fences
     }

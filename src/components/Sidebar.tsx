@@ -49,7 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'agent' as ViewMode,
-      label: 'Agent Sessions',
+      label: 'Jarvis Chat',
       icon: Sparkles,
       badge: chatCount,
       color: 'text-indigo-400',

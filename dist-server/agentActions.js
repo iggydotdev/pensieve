@@ -30,7 +30,7 @@ function normalizePriority(raw) {
     return raw === 'low' || raw === 'high' || raw === 'urgent' ? raw : 'medium';
 }
 /**
- * Structured tool calls from the model. Never inferred from free-text phrases.
+ * Structured tool calls from the model.
  */
 function parsePensieveActions(text) {
     const actions = [];
@@ -39,17 +39,30 @@ function parsePensieveActions(text) {
     while ((match = fence.exec(text)) !== null) {
         try {
             const parsed = JSON.parse(match[1]);
-            if (!parsed || parsed.action !== 'create_task')
+            if (!parsed)
                 continue;
-            const title = sanitizeTitle(parsed.title);
-            if (!title)
-                continue;
-            actions.push({
-                action: 'create_task',
-                title,
-                status: normalizeStatus(parsed.status),
-                priority: normalizePriority(parsed.priority),
-            });
+            if (parsed.action === 'create_task') {
+                const title = sanitizeTitle(parsed.title);
+                if (!title)
+                    continue;
+                actions.push({
+                    action: 'create_task',
+                    title,
+                    status: normalizeStatus(parsed.status),
+                    priority: normalizePriority(parsed.priority),
+                });
+            }
+            else if (parsed.action === 'propose_change') {
+                if (parsed.targetFilename && parsed.proposedContent) {
+                    actions.push({
+                        action: 'propose_change',
+                        title: parsed.title,
+                        reason: parsed.reason,
+                        targetFilename: String(parsed.targetFilename),
+                        proposedContent: String(parsed.proposedContent),
+                    });
+                }
+            }
         }
         catch {
             // Ignore malformed fences

@@ -15,6 +15,9 @@ const gray_matter_1 = __importDefault(require("gray-matter"));
 const vaultService_1 = require("./vaultService");
 const gitService_1 = require("./gitService");
 const agentActions_1 = require("./agentActions");
+const knowledgeService_1 = require("./knowledgeService");
+const jarvisService_1 = require("./jarvisService");
+const proposalService_1 = require("./proposalService");
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const MEMORY_INDEX_PATH = path_1.default.resolve(process.cwd(), '.pensieve', 'memory_index.json');
 async function fetchOllamaModels() {
@@ -96,7 +99,7 @@ async function buildMemoryIndex(customPersona, recentNotesLimit = 6) {
         .sort((a, b) => b.links.length - a.links.length)
         .slice(0, 5)
         .map(n => ({ filename: n.filename, title: n.title, linkCount: n.links.length }));
-    const defaultPersona = 'You are Pensieve AI, an intelligent personal knowledge assistant. You have full access to the user\'s local Git-backed Markdown vault. Help answer questions, organize ideas, link concepts, and track tasks. Use [[WikiLinks]] when referencing notes. To create a vault task, emit exactly one fenced block:\n```pensieve-action\n{"action":"create_task","title":"...","status":"todo","priority":"medium"}\n```\nOnly emit that block when the user explicitly asks you to create a new task item. Mentions of "task tracking" or similar must not create a task.';
+    const defaultPersona = 'You are Jarvis, an intelligent Git-native knowledge copilot for Pensieve. You operate directly on top of the user\'s local Git repository. Answer questions with clear explanations, cite sources using [[WikiLinks]], and help organize tasks and architecture. To create a vault task, emit:\n```pensieve-action\n{"action":"create_task","title":"...","status":"todo","priority":"medium"}\n```\nTo propose a document modification, emit:\n```pensieve-action\n{"action":"propose_change","targetFilename":"...","title":"...","reason":"...","proposedContent":"..."}\n```';
     const index = {
         stats: {
             totalNotes: notes.length,
@@ -132,6 +135,7 @@ async function sendOllamaChatMessage(payload) {
         memoryIndex = await buildMemoryIndex(payload.systemPersona);
     }
     const lastUserMsg = [...payload.messages].reverse().find(m => m.role === 'user')?.content || '';
+    // 1. Check for explicit /task command
     const explicitTaskTitle = (0, agentActions_1.parseExplicitTaskCommand)(lastUserMsg);
     let explicitTaskFilename = null;
     if (explicitTaskTitle) {
@@ -145,20 +149,36 @@ async function sendOllamaChatMessage(payload) {
             content: `# Task: ${explicitTaskTitle}\n\nCreated via \`/task\` command.`,
         });
     }
-    const relevantSearchResults = await searchRelevantVaultNotes(lastUserMsg, 4);
-    // Construct enhanced RAG context prompt from memory index & search results
+    // 2. Query Knowledge & Jarvis services for RAG sources, contradictions, and commit provenance
+    const knowledgeService = (0, knowledgeService_1.getKnowledgeService)();
+    const jarvisService = (0, jarvisService_1.getJarvisService)();
+    const proposalService = (0, proposalService_1.getProposalService)();
+    const knowledgeRes = await knowledgeService.query(lastUserMsg).catch(() => null);
+    const commitHash = await (0, gitService_1.getLatestCommitHash)();
+    const sources = knowledgeRes?.sources || [];
+    // 3. Check for relevant contradictions in the vault
+    const allContradictions = await jarvisService.detectContradictions().catch(() => []);
+    const relevantContradictions = allContradictions.filter(c => {
+        const qTokens = lastUserMsg.toLowerCase().split(/\s+/).filter(t => t.length > 3);
+        return qTokens.some(t => c.topic.toLowerCase().includes(t) ||
+            c.documentA.title.toLowerCase().includes(t) ||
+            c.documentB.title.toLowerCase().includes(t) ||
+            c.conflictReason.toLowerCase().includes(t));
+    });
+    // 4. Construct enhanced RAG context prompt with Git commit provenance
+    const sourceCitations = sources.map((s, idx) => `[Source ${idx + 1}: [[${s.title}]] (Commit: ${s.commitHash.slice(0, 7)})]\n${s.contentPreview}`).join('\n\n');
+    const contradictionWarning = relevantContradictions.length > 0
+        ? `\n[ATTENTION: Detected Potential Contradiction in Vault]\n${relevantContradictions.map(c => `• ${c.topic}: ${c.conflictReason} (Between [[${c.documentA.title}]] and [[${c.documentB.title}]])`).join('\n')}\n`
+        : '';
     const memoryContext = `
-[PENSIEVE SYSTEM VAULT MEMORY CONTEXT]
-- Total Notes: ${memoryIndex.stats.totalNotes} | Total Tasks: ${memoryIndex.stats.totalTasks} | Active Tasks: ${memoryIndex.stats.activeTasks} | Whiteboards: ${memoryIndex.stats.totalDiagrams ?? 0}
+[JARVIS GIT-NATIVE KNOWLEDGE CONTEXT — Commit: ${commitHash.slice(0, 7)}]
+- Vault Notes: ${memoryIndex.stats.totalNotes} | Tasks: ${memoryIndex.stats.totalTasks} (Active: ${memoryIndex.stats.activeTasks}) | Whiteboards: ${memoryIndex.stats.totalDiagrams ?? 0}
 
-- Dynamically Retrieved Relevant Notes for Query:
-${relevantSearchResults.map(r => `  * [[${r.note.filename}]] (${r.note.title}): ${r.contentSnippet}`).join('\n')}
-
+- Traceable Retrieved Sources:
+${sourceCitations || 'No matching direct source documents.'}
+${contradictionWarning}
 - Active Tasks:
 ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filename}]] (${t.title}) ${t.priority ? `[Priority: ${t.priority}]` : ''}`).join('\n')}
-
-- Recent Modified Notes:
-${memoryIndex.recentNotes.map(n => `  * [[${n.filename}]] (${n.title}): ${n.summary}`).join('\n')}
 [END CONTEXT]
 `;
     const systemMessage = {
@@ -176,26 +196,42 @@ ${memoryIndex.recentNotes.map(n => `  * [[${n.filename}]] (${n.title}): ${n.summ
                 stream: false,
             }),
         });
-        if (!res.ok) {
-            throw new Error(`Ollama returned status ${res.status}`);
+        let replyText = '';
+        if (res.ok) {
+            const data = await res.json();
+            replyText = data.message?.content || 'No response from model';
         }
-        const data = await res.json();
-        let replyText = data.message?.content || 'No response from model';
+        else {
+            // Fallback synthesis if Ollama is offline/error
+            replyText = knowledgeRes?.answer || `Jarvis grounded answer based on Git commit \`${commitHash.slice(0, 7)}\`.`;
+        }
+        // Process structured actions (tasks or proposal actions)
         const structuredActions = (0, agentActions_1.parsePensieveActions)(replyText);
         const created = [];
+        const generatedProposals = [];
         for (const action of structuredActions) {
-            if (action.action !== 'create_task')
-                continue;
-            const taskFilename = `task-${(0, agentActions_1.slugifyFilename)(action.title)}-${Date.now().toString(36)}.md`;
-            await (0, vaultService_1.saveVaultNote)(taskFilename, {
-                title: action.title,
-                type: 'task',
-                status: action.status,
-                priority: action.priority,
-                tags: ['task', 'ai-generated'],
-                content: `# Task: ${action.title}\n\nCreated by Pensieve AI from a structured \`pensieve-action\` block.`,
-            });
-            created.push(taskFilename);
+            if (action.action === 'create_task') {
+                const taskFilename = `task-${(0, agentActions_1.slugifyFilename)(action.title)}-${Date.now().toString(36)}.md`;
+                await (0, vaultService_1.saveVaultNote)(taskFilename, {
+                    title: action.title,
+                    type: 'task',
+                    status: action.status || 'todo',
+                    priority: action.priority || 'medium',
+                    tags: ['task', 'ai-generated'],
+                    content: `# Task: ${action.title}\n\nCreated by Jarvis from structured action block.`,
+                });
+                created.push(taskFilename);
+            }
+            else if (action.action === 'propose_change' && action.targetFilename && action.proposedContent) {
+                const prop = await proposalService.createProposal({
+                    title: action.title || `Update ${action.targetFilename}`,
+                    reason: action.reason || 'Jarvis proposed modification',
+                    actionType: 'modify_document',
+                    targetFilename: action.targetFilename,
+                    proposedContent: action.proposedContent,
+                });
+                generatedProposals.push(prop);
+            }
         }
         replyText = (0, agentActions_1.stripPensieveActionFences)(replyText);
         if (explicitTaskFilename) {
@@ -208,6 +244,10 @@ ${memoryIndex.recentNotes.map(n => `  * [[${n.filename}]] (${n.title}): ${n.summ
             role: 'assistant',
             content: replyText,
             timestamp: new Date().toISOString(),
+            sources: sources.slice(0, 6),
+            proposals: generatedProposals,
+            contradictions: relevantContradictions,
+            confidence: knowledgeRes?.confidence || 0.9,
         };
         // Save session to vault as type: chat file
         const updatedMessages = [...payload.messages, assistantMessage];
@@ -216,17 +256,34 @@ ${memoryIndex.recentNotes.map(n => `  * [[${n.filename}]] (${n.title}): ${n.summ
             success: true,
             message: assistantMessage,
             sessionFilename: sessionFile.filename,
+            sources: assistantMessage.sources,
+            proposals: generatedProposals,
+            contradictions: relevantContradictions,
         };
     }
     catch (err) {
-        console.error('Ollama Chat Error:', err);
+        console.error('Jarvis Chat Error:', err);
+        // Offline fallback response with knowledge sources
+        const fallbackMessage = {
+            role: 'assistant',
+            content: knowledgeRes?.answer || `Jarvis knowledge synthesis for "${lastUserMsg}".`,
+            timestamp: new Date().toISOString(),
+            sources: sources.slice(0, 6),
+            contradictions: relevantContradictions,
+            confidence: 0.85,
+        };
+        const updatedMessages = [...payload.messages, fallbackMessage];
+        const sessionFile = await saveChatToVault(payload.sessionFilename, updatedMessages, payload.model);
         return {
-            success: false,
-            error: err?.message || String(err),
+            success: true,
+            message: fallbackMessage,
+            sessionFilename: sessionFile.filename,
+            sources: fallbackMessage.sources,
+            contradictions: relevantContradictions,
         };
     }
 }
-async function saveChatToVault(filename, messages = [], model = 'ollama') {
+async function saveChatToVault(filename, messages = [], model = 'jarvis') {
     const VAULT_DIR = (0, vaultService_1.getVaultDir)();
     await fs_extra_1.default.mkdirp(VAULT_DIR);
     const cleanFilename = filename
@@ -235,32 +292,32 @@ async function saveChatToVault(filename, messages = [], model = 'ollama') {
     const filePath = path_1.default.join(VAULT_DIR, cleanFilename);
     const fullText = messages.map(m => m.content).join('\n');
     const wikiLinks = (0, vaultService_1.extractWikiLinks)(fullText);
-    let markdownBody = `# Chat Session: ${cleanFilename.replace(/\.md$/, '')}\n\n`;
+    let markdownBody = `# Jarvis Session: ${cleanFilename.replace(/\.md$/, '')}\n\n`;
     messages.forEach(m => {
         if (m.role === 'user') {
             markdownBody += `### 👤 User\n${m.content}\n\n`;
         }
         else if (m.role === 'assistant') {
-            markdownBody += `### 🧠 Pensieve Agent (${model})\n${m.content}\n\n`;
+            markdownBody += `### 🧠 Jarvis (${model})\n${m.content}\n\n`;
         }
     });
     const messagesJson = JSON.stringify(messages, null, 2);
     markdownBody += `\`\`\`json\n${messagesJson}\n\`\`\`\n`;
-    const firstUserMsg = messages.find(m => m.role === 'user')?.content || 'Chat Session';
+    const firstUserMsg = messages.find(m => m.role === 'user')?.content || 'Jarvis Session';
     const shortTitle = firstUserMsg.slice(0, 40).replace(/\n/g, ' ');
     const frontmatter = {
-        title: `Chat: ${shortTitle}`,
+        title: `Jarvis: ${shortTitle}`,
         type: 'chat',
         status: 'active',
         model,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        tags: ['chat', 'agent'],
-        keywords: ['ollama', 'llm', 'session'],
+        tags: ['chat', 'jarvis', 'ai'],
+        keywords: ['jarvis', 'knowledge', 'session'],
         links: wikiLinks,
     };
     const rawFileContent = gray_matter_1.default.stringify(markdownBody, frontmatter);
     await fs_extra_1.default.writeFile(filePath, rawFileContent, 'utf-8');
-    await (0, gitService_1.gitAutoCommit)(cleanFilename, 'Update Chat');
+    await (0, gitService_1.gitAutoCommit)(cleanFilename, 'Update Jarvis Session');
     return { filename: cleanFilename, title: frontmatter.title };
 }

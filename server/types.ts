@@ -196,17 +196,23 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp?: string;
+  sources?: KnowledgeSource[];
+  proposals?: JarvisProposal[];
+  contradictions?: ContradictionResult[];
+  confidence?: number;
+}
+
+export interface MemoryIndexStats {
+  totalNotes: number;
+  totalTasks: number;
+  activeTasks: number;
+  totalChats: number;
+  totalDiagrams?: number;
+  generatedAt: string;
 }
 
 export interface MemoryIndex {
-  stats: {
-    totalNotes: number;
-    totalTasks: number;
-    activeTasks: number;
-    totalChats: number;
-    totalDiagrams?: number;
-    generatedAt: string;
-  };
+  stats: MemoryIndexStats;
   systemPersona: string;
   recentNotes: Array<{ filename: string; title: string; summary: string; tags: string[] }>;
   activeTasks: Array<{ filename: string; title: string; status: string; priority?: string; due?: string }>;

@@ -5,7 +5,7 @@ status: todo
 priority: medium
 due: '2026-08-05'
 createdAt: '2026-07-29T21:12:00Z'
-updatedAt: '2026-08-05T10:21:49.408Z'
+updatedAt: '2026-08-29T12:27:56.349Z'
 tags:
   - task
   - graph
