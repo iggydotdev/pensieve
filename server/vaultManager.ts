@@ -1,14 +1,15 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { invalidateVaultIndex } from './vaultService.js';
-import { initGitRepo } from './gitService.js';
-import { buildMemoryIndex } from './agentService.js';
+import { invalidateVaultIndex } from './vaultService';
+import { initGitRepo, getGitStatus, pullGitRemote, pushGitRemote, syncGitRemote } from './gitService';
+import { buildMemoryIndex } from './agentService';
 
 export interface VaultConfig {
   id: string;
   name: string;
   path: string;
   remoteUrl?: string;
+  branch?: string;
   createdAt: string;
 }
 
@@ -102,6 +103,11 @@ export async function getAllVaults(): Promise<{ activeId: string; activeVault: V
   };
 }
 
+export async function getVaultById(vaultId: string): Promise<VaultConfig | null> {
+  const config = await loadPensieveConfig();
+  return config.vaults.find((v) => v.id === vaultId) || null;
+}
+
 export async function switchVault(vaultId: string): Promise<{ success: boolean; activeVault: VaultConfig }> {
   const config = await loadPensieveConfig();
   const target = config.vaults.find((v) => v.id === vaultId);
@@ -118,7 +124,7 @@ export async function switchVault(vaultId: string): Promise<{ success: boolean; 
 
   // Invalidate server cache & re-init components for new vault
   invalidateVaultIndex();
-  await initGitRepo();
+  await initGitRepo(resolvedPath);
   await buildMemoryIndex().catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
 
   return { success: true, activeVault: target };
@@ -159,7 +165,7 @@ export async function createOrAddVault(
 
   setInMemoryVaultDir(targetDir);
   invalidateVaultIndex();
-  await initGitRepo();
+  await initGitRepo(targetDir);
   await buildMemoryIndex().catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
 
   return { success: true, vault: newVault };
@@ -198,4 +204,28 @@ export async function updateVaultRemote(vaultId: string, remoteUrl: string): Pro
   await savePensieveConfig(config);
 
   return { success: true, vault };
+}
+
+export async function getVaultGitStatus(vaultId: string) {
+  const vault = await getVaultById(vaultId);
+  if (!vault) throw new Error(`Vault '${vaultId}' not found`);
+  return getGitStatus(vault.path);
+}
+
+export async function pullVault(vaultId: string, remoteName = 'origin', branch = 'main') {
+  const vault = await getVaultById(vaultId);
+  if (!vault) throw new Error(`Vault '${vaultId}' not found`);
+  return pullGitRemote(remoteName, branch, vault.path);
+}
+
+export async function pushVault(vaultId: string, remoteName = 'origin', branch = 'main') {
+  const vault = await getVaultById(vaultId);
+  if (!vault) throw new Error(`Vault '${vaultId}' not found`);
+  return pushGitRemote(remoteName, branch, vault.path);
+}
+
+export async function syncVault(vaultId: string, remoteName = 'origin', branch = 'main') {
+  const vault = await getVaultById(vaultId);
+  if (!vault) throw new Error(`Vault '${vaultId}' not found`);
+  return syncGitRemote(remoteName, branch, vault.path);
 }

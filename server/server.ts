@@ -14,6 +14,9 @@ import {
   getGitStatus,
   getGitLog,
   gitManualCheckpoint,
+  getGitRemotes,
+  setGitRemote,
+  syncGitRemote,
 } from './gitService';
 import {
   fetchOllamaModels,
@@ -28,12 +31,14 @@ import {
   createOrAddVault,
   removeVault,
   updateVaultRemote,
+  getVaultGitStatus,
+  pullVault,
+  pushVault,
+  syncVault,
 } from './vaultManager';
-import {
-  getGitRemotes,
-  setGitRemote,
-  syncGitRemote,
-} from './gitService';
+import { getIndexerService } from './indexerService';
+import { getKnowledgeService } from './knowledgeService';
+import { getJarvisService } from './jarvisService';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -58,10 +63,102 @@ app.use(
 );
 app.use(express.json());
 
-// Initialize Git Repository on startup
+// Initialize Git Repository and Indexer on startup
 initGitRepo();
+const indexerService = getIndexerService();
+const knowledgeService = getKnowledgeService();
+const jarvisService = getJarvisService();
 
-// 1. Vault API
+// Trigger initial incremental index in background
+indexerService.incrementalIndex().catch((err) => console.warn('[Server] Initial index warning:', err));
+
+// ==========================================
+// 1. Vault Management API (Phase 1)
+// ==========================================
+app.get('/api/vaults', async (req, res) => {
+  try {
+    const data = await getAllVaults();
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults', async (req, res) => {
+  try {
+    const { name, path: customPath, remoteUrl } = req.body;
+    const result = await createOrAddVault(name, customPath, remoteUrl);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults/switch', async (req, res) => {
+  try {
+    const { id } = req.body;
+    const result = await switchVault(id);
+    indexerService.setVaultPath(result.activeVault.path);
+    await indexerService.incrementalIndex().catch(() => {});
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/vaults/:id', async (req, res) => {
+  try {
+    const result = await removeVault(req.params.id);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/vaults/:id/status', async (req, res) => {
+  try {
+    const status = await getVaultGitStatus(req.params.id);
+    res.json(status);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults/:id/pull', async (req, res) => {
+  try {
+    const { remoteName, branch } = req.body || {};
+    const result = await pullVault(req.params.id, remoteName, branch);
+    await indexerService.incrementalIndex().catch(() => {});
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults/:id/push', async (req, res) => {
+  try {
+    const { remoteName, branch } = req.body || {};
+    const result = await pushVault(req.params.id, remoteName, branch);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/vaults/:id/sync', async (req, res) => {
+  try {
+    const { remoteName, branch } = req.body || {};
+    const result = await syncVault(req.params.id, remoteName, branch);
+    await indexerService.incrementalIndex().catch(() => {});
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 2. Vault Notes & CRUD API
+// ==========================================
 app.get('/api/vault', async (req, res) => {
   try {
     const notes = await getAllVaultNotes();
@@ -97,6 +194,8 @@ app.get('/api/vault/:filename', async (req, res) => {
 app.post('/api/vault/:filename', async (req, res) => {
   try {
     const result = await saveVaultNote(req.params.filename, req.body);
+    // Trigger incremental indexing after note modification
+    indexerService.incrementalIndex().catch(() => {});
     res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -106,13 +205,165 @@ app.post('/api/vault/:filename', async (req, res) => {
 app.delete('/api/vault/:filename', async (req, res) => {
   try {
     const result = await deleteVaultNote(req.params.filename);
+    indexerService.incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// 2. Graph API
+// ==========================================
+// 3. Indexer & Sync API (Phase 2 & 3)
+// ==========================================
+app.post('/api/index/full', async (req, res) => {
+  try {
+    const state = await indexerService.fullIndex();
+    res.json({ success: true, message: 'Full index rebuilt successfully', indexState: state });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/index/incremental', async (req, res) => {
+  try {
+    const state = await indexerService.incrementalIndex();
+    res.json({ success: true, message: 'Incremental index updated successfully', indexState: state });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/index/state', async (req, res) => {
+  try {
+    const state = await indexerService.getStoredIndexState();
+    res.json(state || { repositoryCommit: 'none', indexedAt: new Date().toISOString(), documentCount: 0 });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==========================================
+// 4. Knowledge API (Phase 5)
+// ==========================================
+app.get('/api/documents', async (req, res) => {
+  try {
+    const docs = await indexerService.getAllDocuments();
+    res.json(docs);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/documents/:id', async (req, res) => {
+  try {
+    const data = await knowledgeService.getDocumentWithChunks(req.params.id);
+    if (!data.document) {
+      res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/search', async (req, res) => {
+  try {
+    const query = (req.query.q as string) || '';
+    const results = await indexerService.searchWeighted(query);
+    res.json(results);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/related/:id', async (req, res) => {
+  try {
+    const related = await knowledgeService.getRelatedDocuments(req.params.id);
+    res.json(related);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/context', async (req, res) => {
+  try {
+    const query = (req.query.q as string) || '';
+    const ctx = await knowledgeService.getContext(query);
+    res.json(ctx);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/knowledge/query', async (req, res) => {
+  try {
+    const { query } = req.body;
+    if (!query || typeof query !== 'string') {
+      res.status(400).json({ success: false, error: 'Query is required' });
+      return;
+    }
+    const response = await knowledgeService.query(query);
+    res.json({ success: true, ...response });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ==========================================
+// 5. Jarvis Intelligence Layer 1 API (Phase 6)
+// ==========================================
+app.get('/api/jarvis/insights', async (req, res) => {
+  try {
+    const insights = await jarvisService.getProactiveInsights();
+    res.json(insights);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/jarvis/contradictions', async (req, res) => {
+  try {
+    const contradictions = await jarvisService.detectContradictions();
+    res.json(contradictions);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/jarvis/connections', async (req, res) => {
+  try {
+    const docId = (req.query.id as string) || undefined;
+    const connections = await jarvisService.discoverConnections(docId);
+    res.json(connections);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/jarvis/connections/:id', async (req, res) => {
+  try {
+    const docId = req.params.id;
+    const connections = await jarvisService.discoverConnections(docId);
+    res.json(connections);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/jarvis/query', async (req, res) => {
+  try {
+    const { prompt } = req.body;
+    const response = await jarvisService.query(prompt || '');
+    res.json({ success: true, ...response });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ==========================================
+// 6. Graph & Git & Agent APIs
+// ==========================================
 app.get('/api/graph', async (req, res) => {
   try {
     const graphData = await buildVaultGraph();
@@ -122,7 +373,6 @@ app.get('/api/graph', async (req, res) => {
   }
 });
 
-// 3. Git API
 app.get('/api/git/status', async (req, res) => {
   try {
     const status = await getGitStatus();
@@ -146,6 +396,7 @@ app.post('/api/git/checkpoint', async (req, res) => {
   try {
     const message = req.body.message;
     const result = await gitManualCheckpoint(message);
+    indexerService.incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -178,52 +429,13 @@ app.post('/api/git/sync', async (req, res) => {
   try {
     const { remoteName, branch } = req.body || {};
     const result = await syncGitRemote(remoteName || 'origin', branch || 'main');
+    await indexerService.incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// 4. Multi-Vault Management API
-app.get('/api/vaults', async (req, res) => {
-  try {
-    const data = await getAllVaults();
-    res.json(data);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/vaults/switch', async (req, res) => {
-  try {
-    const { id } = req.body;
-    const result = await switchVault(id);
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/vaults', async (req, res) => {
-  try {
-    const { name, path: customPath, remoteUrl } = req.body;
-    const result = await createOrAddVault(name, customPath, remoteUrl);
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.delete('/api/vaults/:id', async (req, res) => {
-  try {
-    const result = await removeVault(req.params.id);
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 4. Ollama Agent API
 app.get('/api/agent/models', async (req, res) => {
   try {
     const status = await fetchOllamaModels();
@@ -258,6 +470,7 @@ app.post('/api/agent/index', async (req, res) => {
 app.post('/api/agent/chat', async (req, res) => {
   try {
     const result = await sendOllamaChatMessage(req.body);
+    indexerService.incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -268,6 +481,7 @@ app.post('/api/agent/sessions', async (req, res) => {
   try {
     const { filename, messages, model } = req.body;
     const result = await saveChatToVault(filename, messages, model);
+    indexerService.incrementalIndex().catch(() => {});
     res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });

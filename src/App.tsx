@@ -26,6 +26,7 @@ import { GitAudit } from './components/GitAudit';
 import { AgentDrawer } from './components/AgentDrawer';
 import { AgentChatView } from './components/AgentChatView';
 import { DiagramEditor } from './components/DiagramEditor';
+import { JarvisView } from './components/JarvisView';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<ViewMode>('vault');
@@ -330,6 +331,10 @@ export const App: React.FC = () => {
               </div>
             )}
           </div>
+        )}
+
+        {activeView === 'jarvis' && (
+          <JarvisView onNavigateToNote={handleSelectNote} />
         )}
 
         {activeView === 'whiteboard' && (

@@ -1,3 +1,5 @@
+export type VaultItemType = 'note' | 'task' | 'chat' | 'diagram';
+
 export interface Document {
   id: string;
   path: string;
@@ -6,23 +8,40 @@ export interface Document {
   tags: string[];
   links: string[];
   frontmatter: Record<string, any>;
-  updatedAt: Date;
+  updatedAt: string;
   commitHash: string;
 }
 
+export interface DocumentChunk {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  content: string;
+  startIndex: number;
+  endIndex: number;
+  relevanceScore?: number;
+}
+
 export interface IndexStructures {
-  fullTextSearch: Record<string, any>;
-  knowledgeGraph: {
-    nodes: any[];
-    links: any[];
+  fullTextSearch: {
+    documentCount: number;
+    terms?: Record<string, string[]>;
   };
-  embeddings: any[];
+  knowledgeGraph: {
+    nodes: GraphNode[];
+    links: GraphLink[];
+  };
+  embeddings: Array<{
+    documentId: string;
+    terms: Record<string, number>;
+  }>;
 }
 
 export interface IndexState {
   repositoryCommit: string;
-  indexedAt: Date;
-  structure: IndexStructures;
+  indexedAt: string;
+  documentCount: number;
+  structure?: IndexStructures;
 }
 
 export interface KnowledgeSource {
@@ -32,10 +51,54 @@ export interface KnowledgeSource {
   contentPreview: string;
   commitHash: string;
   relevanceScore?: number;
-  type: 'document' | 'embedding' | 'graph';
+  type: 'document' | 'embedding' | 'graph' | 'chunk';
 }
 
-export type VaultItemType = 'note' | 'task' | 'chat' | 'diagram';
+export interface KnowledgeResponse {
+  query: string;
+  answer: string;
+  sources: KnowledgeSource[];
+  confidence: number;
+  relationships: Array<{ source: string; target: string; relationship: string }>;
+  context?: {
+    chunks: DocumentChunk[];
+    repositoryCommit: string;
+    indexedAt: string;
+  };
+}
+
+export interface ContradictionResult {
+  id: string;
+  topic: string;
+  documentA: {
+    id: string;
+    title: string;
+    statement: string;
+    commitHash: string;
+    updatedAt?: string;
+  };
+  documentB: {
+    id: string;
+    title: string;
+    statement: string;
+    commitHash: string;
+    updatedAt?: string;
+  };
+  conflictReason: string;
+  confidence: number;
+  suggestedResolution?: string;
+}
+
+export interface JarvisInsight {
+  id: string;
+  type: 'contradiction' | 'connection' | 'unlinked_mention' | 'stale_note' | 'orphan_note';
+  title: string;
+  description: string;
+  severity: 'info' | 'warning' | 'alert';
+  documents: string[];
+  suggestedAction?: string;
+  metadata?: Record<string, any>;
+}
 
 export interface NoteMetadata {
   filename: string;
@@ -127,6 +190,7 @@ export interface VaultConfig {
   name: string;
   path: string;
   remoteUrl?: string;
+  branch?: string;
   createdAt: string;
 }
 

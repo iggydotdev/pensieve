@@ -1,4 +1,24 @@
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, ChatMessage, MemoryIndex, OllamaModel, VaultItemType, VaultConfig, VaultsListResponse, IndexState, KnowledgeSource } from './types';
+import {
+  NoteMetadata,
+  NoteFile,
+  GraphNode,
+  GraphLink,
+  GitCommit,
+  GitStatus,
+  ChatMessage,
+  MemoryIndex,
+  OllamaModel,
+  VaultItemType,
+  VaultConfig,
+  VaultsListResponse,
+  IndexState,
+  KnowledgeSource,
+  KnowledgeResponse,
+  ContradictionResult,
+  JarvisInsight,
+  Document,
+  DocumentChunk,
+} from './types';
 
 const API_BASE = '/api';
 
@@ -20,16 +40,19 @@ export async function fetchNote(filename: string): Promise<NoteFile> {
   return res.json();
 }
 
-export async function saveNote(filename: string, payload: {
-  title?: string;
-  type?: VaultItemType;
-  status?: string;
-  tags?: string[];
-  keywords?: string[];
-  priority?: string;
-  due?: string;
-  content: string;
-}) {
+export async function saveNote(
+  filename: string,
+  payload: {
+    title?: string;
+    type?: VaultItemType;
+    status?: string;
+    tags?: string[];
+    keywords?: string[];
+    priority?: string;
+    due?: string;
+    content: string;
+  }
+) {
   const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -75,7 +98,7 @@ export async function createCheckpoint(message?: string) {
   return res.json();
 }
 
-// Vault Management API
+// Vault Management API (Phase 1)
 export async function fetchVaults(): Promise<VaultsListResponse> {
   const res = await fetch(`${API_BASE}/vaults`);
   if (!res.ok) throw new Error('Failed to fetch vaults');
@@ -92,7 +115,11 @@ export async function switchVaultApi(id: string): Promise<{ success: boolean; ac
   return res.json();
 }
 
-export async function createVaultApi(payload: { name: string; path?: string; remoteUrl?: string }): Promise<{ success: boolean; vault: VaultConfig }> {
+export async function createVaultApi(payload: {
+  name: string;
+  path?: string;
+  remoteUrl?: string;
+}): Promise<{ success: boolean; vault: VaultConfig }> {
   const res = await fetch(`${API_BASE}/vaults`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -107,6 +134,42 @@ export async function deleteVaultApi(id: string): Promise<{ success: boolean }> 
     method: 'DELETE',
   });
   if (!res.ok) throw new Error('Failed to delete vault');
+  return res.json();
+}
+
+export async function fetchVaultStatus(id: string): Promise<GitStatus> {
+  const res = await fetch(`${API_BASE}/vaults/${encodeURIComponent(id)}/status`);
+  if (!res.ok) throw new Error('Failed to fetch vault status');
+  return res.json();
+}
+
+export async function pullVaultApi(id: string, remoteName = 'origin', branch = 'main'): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/vaults/${encodeURIComponent(id)}/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ remoteName, branch }),
+  });
+  if (!res.ok) throw new Error('Failed to pull vault');
+  return res.json();
+}
+
+export async function pushVaultApi(id: string, remoteName = 'origin', branch = 'main'): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/vaults/${encodeURIComponent(id)}/push`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ remoteName, branch }),
+  });
+  if (!res.ok) throw new Error('Failed to push vault');
+  return res.json();
+}
+
+export async function syncVaultApi(id: string, remoteName = 'origin', branch = 'main'): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/vaults/${encodeURIComponent(id)}/sync`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ remoteName, branch }),
+  });
+  if (!res.ok) throw new Error('Failed to sync vault');
   return res.json();
 }
 
@@ -127,6 +190,96 @@ export async function syncGitRemoteApi(remoteName = 'origin', branch = 'main'): 
     body: JSON.stringify({ remoteName, branch }),
   });
   if (!res.ok) throw new Error('Failed to sync with Git remote');
+  return res.json();
+}
+
+// Indexer API (Phase 2 & 3)
+export async function runFullIndex(): Promise<{ success: boolean; message: string; indexState?: IndexState }> {
+  const res = await fetch(`${API_BASE}/index/full`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error('Failed to run full index');
+  return res.json();
+}
+
+export async function runIncrementalIndex(): Promise<{ success: boolean; message: string; indexState?: IndexState }> {
+  const res = await fetch(`${API_BASE}/index/incremental`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error('Failed to run incremental index');
+  return res.json();
+}
+
+export async function fetchIndexState(): Promise<IndexState> {
+  const res = await fetch(`${API_BASE}/index/state`);
+  if (!res.ok) throw new Error('Failed to fetch index state');
+  return res.json();
+}
+
+// Knowledge API (Phase 5)
+export async function fetchDocuments(): Promise<Document[]> {
+  const res = await fetch(`${API_BASE}/documents`);
+  if (!res.ok) throw new Error('Failed to fetch documents');
+  return res.json();
+}
+
+export async function fetchDocumentWithChunks(id: string): Promise<{ document: Document | null; chunks: DocumentChunk[] }> {
+  const res = await fetch(`${API_BASE}/documents/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error('Failed to fetch document with chunks');
+  return res.json();
+}
+
+export async function fetchRelatedDocuments(id: string): Promise<KnowledgeSource[]> {
+  const res = await fetch(`${API_BASE}/related/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error('Failed to fetch related documents');
+  return res.json();
+}
+
+export async function knowledgeQuery(query: string): Promise<KnowledgeResponse> {
+  const res = await fetch(`${API_BASE}/knowledge/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+  });
+  if (!res.ok) throw new Error('Failed to execute knowledge query');
+  return res.json();
+}
+
+// Jarvis Intelligence Layer API (Phase 6)
+export async function fetchJarvisInsights(): Promise<JarvisInsight[]> {
+  const res = await fetch(`${API_BASE}/jarvis/insights`);
+  if (!res.ok) throw new Error('Failed to fetch Jarvis insights');
+  return res.json();
+}
+
+export async function fetchJarvisContradictions(): Promise<ContradictionResult[]> {
+  const res = await fetch(`${API_BASE}/jarvis/contradictions`);
+  if (!res.ok) throw new Error('Failed to fetch contradictions');
+  return res.json();
+}
+
+export async function fetchJarvisConnections(id?: string): Promise<Array<{
+  sourceDoc: string;
+  targetDoc: string;
+  connectionType: string;
+  evidence: string;
+  score: number;
+}>> {
+  const url = id ? `${API_BASE}/jarvis/connections/${encodeURIComponent(id)}` : `${API_BASE}/jarvis/connections`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Failed to fetch connections');
+  return res.json();
+}
+
+export async function sendJarvisQuery(prompt: string): Promise<KnowledgeResponse> {
+  const res = await fetch(`${API_BASE}/jarvis/query`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt }),
+  });
+  if (!res.ok) throw new Error('Failed to query Jarvis');
   return res.json();
 }
 
@@ -165,47 +318,5 @@ export async function sendAgentChatMessage(payload: {
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw new Error('Failed to communicate with agent');
-  return res.json();
-}
-
-/**
- * Trigger a full index rebuild
- */
-export async function runFullIndex(): Promise<{ success: boolean; message: string; indexState?: IndexState }> {
-  const res = await fetch(`${API_BASE}/index/full`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) throw new Error('Failed to run full index');
-  return res.json();
-}
-
-/**
- * Trigger an incremental index update
- */
-export async function runIncrementalIndex(): Promise<{ success: boolean; message: string; indexState?: IndexState }> {
-  const res = await fetch(`${API_BASE}/index/incremental`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-  });
-  if (!res.ok) throw new Error('Failed to run incremental index');
-  return res.json();
-}
-
-/**
- * Execute a knowledge query
- */
-export async function knowledgeQuery(query: string): Promise<{ 
-  success: boolean; 
-  answer: string; 
-  sources: KnowledgeSource[]; 
-  confidence: number;
-}> {
-  const res = await fetch(`${API_BASE}/knowledge/query`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query })
-  });
-  if (!res.ok) throw new Error('Failed to execute knowledge query');
   return res.json();
 }

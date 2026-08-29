@@ -6,12 +6,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getVaultPath = getVaultPath;
 exports.getGit = getGit;
 exports.initGitRepo = initGitRepo;
+exports.getLatestCommitHash = getLatestCommitHash;
+exports.getChangedFilesBetweenCommits = getChangedFilesBetweenCommits;
 exports.gitAutoCommit = gitAutoCommit;
 exports.gitManualCheckpoint = gitManualCheckpoint;
 exports.getGitStatus = getGitStatus;
 exports.getGitLog = getGitLog;
 exports.getGitRemotes = getGitRemotes;
 exports.setGitRemote = setGitRemote;
+exports.pullGitRemote = pullGitRemote;
+exports.pushGitRemote = pushGitRemote;
 exports.syncGitRemote = syncGitRemote;
 const simple_git_1 = __importDefault(require("simple-git"));
 const path_1 = __importDefault(require("path"));
@@ -23,8 +27,8 @@ function getVaultPath() {
     }
     return (0, vaultManager_1.getActiveVaultDirSync)();
 }
-function getGit() {
-    return (0, simple_git_1.default)({ baseDir: getVaultPath() });
+function getGit(customBaseDir) {
+    return (0, simple_git_1.default)({ baseDir: customBaseDir || getVaultPath() });
 }
 function formatTimestamp() {
     const now = new Date();
@@ -37,12 +41,12 @@ function hasStagedChanges(status) {
         status.modified.length > 0 ||
         status.renamed.length > 0);
 }
-async function initGitRepo() {
-    const vaultPath = getVaultPath();
+async function initGitRepo(customPath) {
+    const vaultPath = customPath || getVaultPath();
     try {
         await fs_extra_1.default.mkdirp(vaultPath);
-        const git = getGit();
-        // Must detect a repo *rooted at vault/*, not a parent project repo git would walk up to.
+        const git = getGit(vaultPath);
+        // Must detect a repo rooted at vaultPath, not parent repo
         if (await fs_extra_1.default.pathExists(path_1.default.join(vaultPath, '.git'))) {
             return;
         }
@@ -63,9 +67,10 @@ async function initGitRepo() {
         console.error('[Git] Error checking/initializing vault repo:', err);
     }
 }
-async function stageVaultFile(filename) {
-    const git = getGit();
-    const filePath = path_1.default.join(getVaultPath(), filename);
+async function stageVaultFile(filename, customPath) {
+    const vaultPath = customPath || getVaultPath();
+    const git = getGit(vaultPath);
+    const filePath = path_1.default.join(vaultPath, filename);
     if (await fs_extra_1.default.pathExists(filePath)) {
         await git.add(filename);
         return;
@@ -77,11 +82,75 @@ async function stageVaultFile(filename) {
         // File was never tracked
     }
 }
-async function gitAutoCommit(filename, action = 'Update') {
+async function getLatestCommitHash(customPath) {
     try {
-        await initGitRepo();
-        await stageVaultFile(filename);
-        const git = getGit();
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
+        const log = await git.log({ maxCount: 1 });
+        return log.latest?.hash || 'initial';
+    }
+    catch {
+        return 'initial';
+    }
+}
+async function getChangedFilesBetweenCommits(fromCommit, toCommit = 'HEAD', customPath) {
+    try {
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
+        if (!fromCommit || fromCommit === 'initial') {
+            // Return all current files in the repository
+            const status = await git.status();
+            const files = [...status.files.map(f => f.path)];
+            const dir = customPath || getVaultPath();
+            const diskFiles = (await fs_extra_1.default.readdir(dir)).filter(f => f.endsWith('.md'));
+            const allFiles = Array.from(new Set([...files, ...diskFiles]));
+            return {
+                added: allFiles,
+                modified: [],
+                deleted: [],
+                all: allFiles,
+            };
+        }
+        const rawDiff = await git.raw(['diff', '--name-status', `${fromCommit}..${toCommit}`]);
+        const lines = rawDiff.split('\n').map((l) => l.trim()).filter(Boolean);
+        const added = [];
+        const modified = [];
+        const deleted = [];
+        const all = [];
+        for (const line of lines) {
+            const parts = line.split(/\t+/);
+            if (parts.length < 2)
+                continue;
+            const status = parts[0];
+            const file = parts[1];
+            all.push(file);
+            if (status.startsWith('A')) {
+                added.push(file);
+            }
+            else if (status.startsWith('D')) {
+                deleted.push(file);
+            }
+            else {
+                modified.push(file);
+            }
+        }
+        return {
+            added,
+            modified,
+            deleted,
+            all,
+        };
+    }
+    catch (err) {
+        console.warn('[Git] Error diffing commits, returning empty changes:', err);
+        return { added: [], modified: [], deleted: [], all: [] };
+    }
+}
+async function gitAutoCommit(filename, action = 'Update', customPath) {
+    try {
+        await initGitRepo(customPath);
+        await stageVaultFile(filename, customPath);
+        const git = getGit(customPath);
         const status = await git.status();
         if (!hasStagedChanges(status)) {
             return { success: true, skipped: true, message: 'No vault changes to commit' };
@@ -89,19 +158,19 @@ async function gitAutoCommit(filename, action = 'Update') {
         const timestamp = formatTimestamp();
         const cleanTitle = filename.replace(/\.md$/, '');
         const commitMsg = `${action} ${cleanTitle} - ${timestamp}`;
-        await git.commit(commitMsg);
+        const result = await git.commit(commitMsg);
         console.log(`[Git Auto-Commit] ${commitMsg}`);
-        return { success: true, message: commitMsg };
+        return { success: true, message: commitMsg, commitHash: result.commit || 'unknown' };
     }
     catch (err) {
         console.error('[Git Auto-Commit Error]:', err?.message || err);
         return { success: false, error: err?.message || String(err) };
     }
 }
-async function gitManualCheckpoint(customMessage) {
+async function gitManualCheckpoint(customMessage, customPath) {
     try {
-        await initGitRepo();
-        const git = getGit();
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
         await git.add('.');
         const status = await git.status();
         if (!hasStagedChanges(status)) {
@@ -111,19 +180,19 @@ async function gitManualCheckpoint(customMessage) {
         const commitMsg = customMessage && customMessage.trim().length > 0
             ? `${customMessage.trim()} - ${timestamp}`
             : `checkpoint - ${timestamp}`;
-        await git.commit(commitMsg);
+        const result = await git.commit(commitMsg);
         console.log(`[Git Checkpoint] ${commitMsg}`);
-        return { success: true, message: commitMsg };
+        return { success: true, message: commitMsg, commitHash: result.commit || 'unknown' };
     }
     catch (err) {
         console.error('[Git Checkpoint Error]:', err?.message || err);
         return { success: false, error: err?.message || String(err) };
     }
 }
-async function getGitStatus() {
+async function getGitStatus(customPath) {
     try {
-        await initGitRepo();
-        const status = await getGit().status();
+        await initGitRepo(customPath);
+        const status = await getGit(customPath).status();
         return {
             modified: status.modified,
             staged: status.staged,
@@ -134,13 +203,13 @@ async function getGitStatus() {
         };
     }
     catch (err) {
-        return { error: err?.message || String(err) };
+        return { error: err?.message || String(err), modified: [], staged: [], not_added: [] };
     }
 }
-async function getGitLog(limit = 30) {
+async function getGitLog(limit = 30, customPath) {
     try {
-        await initGitRepo();
-        const log = await getGit().log({ maxCount: limit });
+        await initGitRepo(customPath);
+        const log = await getGit(customPath).log({ maxCount: limit });
         return log.all.map((item) => ({
             hash: item.hash.substring(0, 7),
             fullHash: item.hash,
@@ -154,20 +223,20 @@ async function getGitLog(limit = 30) {
         return [];
     }
 }
-async function getGitRemotes() {
+async function getGitRemotes(customPath) {
     try {
-        await initGitRepo();
-        const remotes = await getGit().getRemotes(true);
+        await initGitRepo(customPath);
+        const remotes = await getGit(customPath).getRemotes(true);
         return remotes;
     }
     catch (err) {
         return [];
     }
 }
-async function setGitRemote(remoteUrl, remoteName = 'origin') {
+async function setGitRemote(remoteUrl, remoteName = 'origin', customPath) {
     try {
-        await initGitRepo();
-        const git = getGit();
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
         const remotes = await git.getRemotes(true);
         const existing = remotes.find((r) => r.name === remoteName);
         if (existing) {
@@ -182,12 +251,34 @@ async function setGitRemote(remoteUrl, remoteName = 'origin') {
         return { success: false, error: err?.message || String(err) };
     }
 }
-async function syncGitRemote(remoteName = 'origin', branch = 'main') {
+async function pullGitRemote(remoteName = 'origin', branch = 'main', customPath) {
     try {
-        await initGitRepo();
-        const git = getGit();
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
+        await git.pull(remoteName, branch, { '--no-rebase': null });
+        return { success: true, message: `Successfully pulled from ${remoteName}/${branch}` };
+    }
+    catch (err) {
+        return { success: false, error: err?.message || String(err) };
+    }
+}
+async function pushGitRemote(remoteName = 'origin', branch = 'main', customPath) {
+    try {
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
+        await git.push(remoteName, branch, { '-u': null });
+        return { success: true, message: `Successfully pushed to ${remoteName}/${branch}` };
+    }
+    catch (err) {
+        return { success: false, error: err?.message || String(err) };
+    }
+}
+async function syncGitRemote(remoteName = 'origin', branch = 'main', customPath) {
+    try {
+        await initGitRepo(customPath);
+        const git = getGit(customPath);
         // Auto-commit uncommitted changes before sync
-        await gitManualCheckpoint('Auto-checkpoint before remote sync');
+        await gitManualCheckpoint('Auto-checkpoint before remote sync', customPath);
         const remotes = await git.getRemotes(true);
         if (!remotes.some((r) => r.name === remoteName)) {
             return { success: false, error: `Remote '${remoteName}' is not configured for this vault.` };
@@ -200,7 +291,6 @@ async function syncGitRemote(remoteName = 'origin', branch = 'main') {
             pullSuccess = true;
         }
         catch (pullErr) {
-            // Pull might fail if branch doesn't exist yet on remote, attempt fetch/push
             details += `Pull note: ${pullErr?.message || pullErr}. `;
         }
         try {

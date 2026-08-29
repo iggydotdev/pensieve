@@ -1,7 +1,6 @@
-import React from 'react';
-import { FileText, Trello, Network, History, FolderKanban, Sparkles, Shapes } from 'lucide-react';
+import { FileText, Trello, Network, History, FolderKanban, Sparkles, Shapes, Cpu } from 'lucide-react';
 
-export type ViewMode = 'vault' | 'kanban' | 'whiteboard' | 'graph' | 'git' | 'agent';
+export type ViewMode = 'vault' | 'kanban' | 'whiteboard' | 'graph' | 'git' | 'agent' | 'jarvis';
 
 interface SidebarProps {
   activeView: ViewMode;
@@ -27,6 +26,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: FileText,
       badge: noteCount,
       color: 'text-purple-400',
+    },
+    {
+      id: 'jarvis' as ViewMode,
+      label: 'Jarvis Intelligence',
+      icon: Cpu,
+      color: 'text-violet-400',
     },
     {
       id: 'kanban' as ViewMode,
