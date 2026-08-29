@@ -13,21 +13,36 @@ import {
   Layers,
   ChevronRight,
   CheckCircle2,
+  GitPullRequest,
+  Check,
+  X,
+  FileCode,
+  ShieldAlert,
+  Send,
 } from 'lucide-react';
 import {
   knowledgeQuery,
   fetchJarvisInsights,
   fetchJarvisContradictions,
   fetchJarvisConnections,
+  fetchJarvisProposals,
+  acceptJarvisProposal,
+  rejectJarvisProposal,
+  generateJarvisProposal,
 } from '../api';
-import { KnowledgeResponse, JarvisInsight, ContradictionResult } from '../types';
+import {
+  KnowledgeResponse,
+  JarvisInsight,
+  ContradictionResult,
+  JarvisProposal,
+} from '../types';
 
 interface JarvisViewProps {
   onNavigateToNote: (filename: string) => void;
 }
 
 export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
-  const [activeTab, setActiveTab] = useState<'retrieval' | 'contradictions' | 'insights' | 'connections'>('retrieval');
+  const [activeTab, setActiveTab] = useState<'proposals' | 'retrieval' | 'contradictions' | 'insights' | 'connections'>('proposals');
   const [queryInput, setQueryInput] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [queryResult, setQueryResult] = useState<KnowledgeResponse | null>(null);
@@ -41,19 +56,27 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
     evidence: string;
     score: number;
   }>>([]);
+  const [proposals, setProposals] = useState<JarvisProposal[]>([]);
+  const [selectedProposal, setSelectedProposal] = useState<JarvisProposal | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const loadJarvisData = async () => {
     setIsLoadingData(true);
     try {
-      const [insightsData, contraData, connData] = await Promise.all([
+      const [insightsData, contraData, connData, proposalsData] = await Promise.all([
         fetchJarvisInsights().catch(() => []),
         fetchJarvisContradictions().catch(() => []),
         fetchJarvisConnections().catch(() => []),
+        fetchJarvisProposals().catch(() => []),
       ]);
       setInsights(insightsData);
       setContradictions(contraData);
       setConnections(connData);
+      setProposals(proposalsData);
+      if (proposalsData.length > 0 && !selectedProposal) {
+        setSelectedProposal(proposalsData[0]);
+      }
     } catch (e) {
       console.error('Error loading Jarvis data:', e);
     } finally {
@@ -80,6 +103,68 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
     }
   };
 
+  const handleAcceptProposal = async (proposalId: string) => {
+    try {
+      const res = await acceptJarvisProposal(proposalId);
+      if (res.success) {
+        setActionMessage(`Proposal accepted and committed to Git (${res.commitHash?.slice(0, 7) || 'committed'})!`);
+        await loadJarvisData();
+      }
+    } catch (err: any) {
+      setActionMessage(`Error accepting proposal: ${err.message}`);
+    } finally {
+      setTimeout(() => setActionMessage(null), 5000);
+    }
+  };
+
+  const handleRejectProposal = async (proposalId: string) => {
+    try {
+      const res = await rejectJarvisProposal(proposalId);
+      if (res.success) {
+        setActionMessage('Proposal rejected. No changes were made.');
+        await loadJarvisData();
+      }
+    } catch (err: any) {
+      setActionMessage(`Error rejecting proposal: ${err.message}`);
+    } finally {
+      setTimeout(() => setActionMessage(null), 5000);
+    }
+  };
+
+  const handleGenerateProposalForContradiction = async (contradictionId: string) => {
+    try {
+      const res = await generateJarvisProposal({ type: 'contradiction', contradictionId });
+      if (res.success) {
+        setActionMessage('Generated controlled resolution proposal!');
+        await loadJarvisData();
+        setSelectedProposal(res.proposal);
+        setActiveTab('proposals');
+      }
+    } catch (err: any) {
+      setActionMessage(`Error generating proposal: ${err.message}`);
+    } finally {
+      setTimeout(() => setActionMessage(null), 5000);
+    }
+  };
+
+  const handleGenerateProposalForConnection = async (sourceDoc: string, targetDoc: string) => {
+    try {
+      const res = await generateJarvisProposal({ type: 'connection', sourceDoc, targetDoc });
+      if (res.success) {
+        setActionMessage('Generated controlled link proposal!');
+        await loadJarvisData();
+        setSelectedProposal(res.proposal);
+        setActiveTab('proposals');
+      }
+    } catch (err: any) {
+      setActionMessage(`Error generating proposal: ${err.message}`);
+    } finally {
+      setTimeout(() => setActionMessage(null), 5000);
+    }
+  };
+
+  const pendingProposals = proposals.filter((p) => p.status === 'pending');
+
   return (
     <div className="flex-1 flex flex-col h-full bg-slate-950/95 overflow-hidden text-slate-100 p-6">
       {/* Top Banner */}
@@ -90,13 +175,13 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-white tracking-tight">Jarvis Intelligence Layer</h2>
+              <h2 className="text-xl font-bold text-white tracking-tight">Jarvis Intelligence & Actions</h2>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-violet-950 border border-violet-700/50 text-violet-300">
-                Phase 6 • Git-Native
+                Phase 7 • Controlled Mutations
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Knowledge retrieval, contradiction detection, and reasoning grounded in Git memory.
+              AI reasons and proposes; user reviews diffs and commits changes explicitly.
             </p>
           </div>
         </div>
@@ -107,22 +192,51 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
           className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-slate-300 text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`} />
-          Refresh Intelligence
+          Refresh Jarvis
         </button>
       </div>
+
+      {actionMessage && (
+        <div className="mb-4 p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs flex items-center justify-between font-mono animate-in fade-in">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            {actionMessage}
+          </span>
+          <button onClick={() => setActionMessage(null)} className="text-slate-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-2 mb-6">
         <button
-          onClick={() => setActiveTab('retrieval')}
+          onClick={() => setActiveTab('proposals')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-            activeTab === 'retrieval'
+            activeTab === 'proposals'
               ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/30'
               : 'bg-slate-900/90 text-slate-400 hover:text-slate-200 border border-slate-800'
           }`}
         >
+          <GitPullRequest className="w-3.5 h-3.5" />
+          Controlled Actions & Diffs
+          {pendingProposals.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-950 border border-emerald-500/40 text-emerald-300 font-mono">
+              {pendingProposals.length} pending
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveTab('retrieval')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+            activeTab === 'retrieval'
+              ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30'
+              : 'bg-slate-900/90 text-slate-400 hover:text-slate-200 border border-slate-800'
+          }`}
+        >
           <Search className="w-3.5 h-3.5" />
-          Knowledge Retrieval & RAG
+          Retrieval & RAG
         </button>
 
         <button
@@ -168,7 +282,7 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
           }`}
         >
           <Layers className="w-3.5 h-3.5" />
-          Connections Discovery
+          Connections
           {connections.length > 0 && (
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-950 border border-indigo-500/40 text-indigo-200 font-mono">
               {connections.length}
@@ -179,7 +293,161 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
 
       {/* Main Content Body */}
       <div className="flex-1 overflow-y-auto pr-1">
-        {/* Tab 1: Retrieval */}
+        {/* Tab: Proposals / Controlled Actions */}
+        {activeTab === 'proposals' && (
+          <div className="h-full flex flex-col md:flex-row gap-6 overflow-hidden">
+            {/* Left: Proposals List */}
+            <div className="w-full md:w-1/3 flex flex-col space-y-3 overflow-y-auto pr-2">
+              <div className="p-3 bg-slate-900/80 rounded-xl border border-slate-800 text-xs text-slate-400">
+                <div className="flex items-center gap-1.5 text-violet-300 font-semibold mb-1">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Controlled Action Sandbox
+                </div>
+                Jarvis proposals require explicit user approval before modifying files or creating Git commits.
+              </div>
+
+              {proposals.length === 0 ? (
+                <div className="text-center py-12 text-slate-500 text-xs font-mono">
+                  No action proposals recorded yet.
+                </div>
+              ) : (
+                proposals.map((p) => {
+                  const isSelected = selectedProposal?.id === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelectedProposal(p)}
+                      className={`p-4 rounded-xl border transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-violet-500 bg-slate-900/90 shadow-md shadow-violet-500/10'
+                          : 'border-slate-800 bg-slate-900/50 hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-xs font-bold text-white truncate">{p.title}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                            p.status === 'pending'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : p.status === 'accepted'
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed mb-2">
+                        {p.reason}
+                      </p>
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+                        <span>{p.targetPath}</span>
+                        <span>{new Date(p.createdAt).toLocaleTimeString()}</span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Right: Proposal Diff Inspector & Action Panel */}
+            <div className="flex-1 flex flex-col bg-slate-900/60 border border-slate-800 rounded-2xl overflow-hidden p-5">
+              {selectedProposal ? (
+                <div className="flex-1 flex flex-col overflow-hidden space-y-4">
+                  {/* Proposal Header */}
+                  <div className="flex items-start justify-between pb-3 border-b border-slate-800">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-white">{selectedProposal.title}</h3>
+                        <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[11px] font-mono text-violet-300">
+                          {selectedProposal.targetPath}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1">{selectedProposal.reason}</p>
+                    </div>
+
+                    {selectedProposal.status === 'pending' ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleRejectProposal(selectedProposal.id)}
+                          className="px-3 py-1.5 rounded-lg border border-rose-500/40 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                        <button
+                          onClick={() => handleAcceptProposal(selectedProposal.id)}
+                          className="px-4 py-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg flex items-center gap-1.5 transition-all active:scale-95"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Accept & Commit
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 text-xs font-mono">
+                        <span className="text-slate-400">Decision:</span>
+                        <span
+                          className={`font-bold ${
+                            selectedProposal.status === 'accepted' ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {selectedProposal.status.toUpperCase()}
+                        </span>
+                        {selectedProposal.auditTrail?.commitHash && (
+                          <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-400">
+                            Commit: {selectedProposal.auditTrail.commitHash.slice(0, 7)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Diff Viewer */}
+                  <div className="flex-1 flex flex-col overflow-hidden bg-slate-950 rounded-xl border border-slate-800 font-mono text-xs">
+                    <div className="p-2.5 bg-slate-900/90 border-b border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <FileCode className="w-3.5 h-3.5 text-violet-400" />
+                        Proposed Git Diff
+                      </span>
+                      <span>Commit Message: "{selectedProposal.commitMessage}"</span>
+                    </div>
+
+                    <div className="flex-1 p-3 overflow-y-auto space-y-0.5 leading-relaxed">
+                      {selectedProposal.diff.diffText.split('\n').map((line, idx) => {
+                        const isAdd = line.startsWith('+');
+                        const isDel = line.startsWith('-');
+                        const isHunk = line.startsWith('@@') || line.startsWith('---') || line.startsWith('+++');
+
+                        return (
+                          <div
+                            key={idx}
+                            className={`px-2 py-0.5 rounded ${
+                              isAdd
+                                ? 'bg-emerald-950/60 text-emerald-300 font-semibold'
+                                : isDel
+                                ? 'bg-rose-950/60 text-rose-300'
+                                : isHunk
+                                ? 'text-violet-400 font-bold'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {line}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
+                  Select a proposal to inspect its diff and review actions.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Retrieval */}
         {activeTab === 'retrieval' && (
           <div className="space-y-6">
             <form onSubmit={handleSearch} className="flex gap-2">
@@ -294,7 +562,7 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
           </div>
         )}
 
-        {/* Tab 2: Contradictions */}
+        {/* Tab 3: Contradictions */}
         {activeTab === 'contradictions' && (
           <div className="space-y-4">
             <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-950/10 mb-4">
@@ -322,9 +590,13 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
                     <span className="px-2.5 py-1 rounded-md bg-amber-950/80 border border-amber-600/50 text-amber-300 font-semibold text-xs">
                       {c.topic}
                     </span>
-                    <span className="text-xs font-mono text-slate-400">
-                      Confidence: {(c.confidence * 100).toFixed(0)}%
-                    </span>
+                    <button
+                      onClick={() => handleGenerateProposalForContradiction(c.id)}
+                      className="px-3 py-1 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold rounded-lg shadow flex items-center gap-1.5 transition-all"
+                    >
+                      <GitPullRequest className="w-3.5 h-3.5" />
+                      Propose Resolution Diff
+                    </button>
                   </div>
 
                   <p className="text-xs text-slate-300 leading-relaxed font-medium">
@@ -372,7 +644,7 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
           </div>
         )}
 
-        {/* Tab 3: Insights */}
+        {/* Tab 4: Insights */}
         {activeTab === 'insights' && (
           <div className="space-y-3">
             {insights.length === 0 ? (
@@ -424,7 +696,7 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
           </div>
         )}
 
-        {/* Tab 4: Connections */}
+        {/* Tab 5: Connections */}
         {activeTab === 'connections' && (
           <div className="space-y-3">
             {connections.length === 0 ? (
@@ -448,6 +720,13 @@ export const JarvisView: React.FC<JarvisViewProps> = ({ onNavigateToNote }) => {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => handleGenerateProposalForConnection(conn.sourceDoc, conn.targetDoc)}
+                      className="px-2.5 py-1 bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold rounded-lg shadow transition-all flex items-center gap-1"
+                    >
+                      <GitPullRequest className="w-3 h-3" />
+                      Propose Link
+                    </button>
                     <button
                       onClick={() => onNavigateToNote(conn.sourceDoc)}
                       className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 hover:border-indigo-500 text-[11px] font-mono text-slate-300 hover:text-indigo-300 transition-all"

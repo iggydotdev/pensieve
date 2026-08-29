@@ -1,5 +1,39 @@
 export type VaultItemType = 'note' | 'task' | 'chat' | 'diagram';
 
+export type ActionType =
+  | 'modify_document'
+  | 'create_document'
+  | 'delete_document'
+  | 'create_task'
+  | 'add_link'
+  | 'resolve_contradiction';
+
+export type ProposalStatus = 'pending' | 'accepted' | 'rejected' | 'applied';
+
+export interface ProposalDiff {
+  path: string;
+  originalContent: string;
+  proposedContent: string;
+  diffText: string;
+}
+
+export interface JarvisProposal {
+  id: string;
+  title: string;
+  reason: string;
+  actionType: ActionType;
+  status: ProposalStatus;
+  createdAt: string;
+  targetPath: string;
+  diff: ProposalDiff;
+  commitMessage: string;
+  auditTrail?: {
+    reviewedAt?: string;
+    commitHash?: string;
+    decision?: 'accepted' | 'rejected';
+  };
+}
+
 export interface Document {
   id: string;
   path: string;

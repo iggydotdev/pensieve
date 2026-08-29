@@ -13,6 +13,7 @@ const vaultManager_1 = require("./vaultManager");
 const indexerService_1 = require("./indexerService");
 const knowledgeService_1 = require("./knowledgeService");
 const jarvisService_1 = require("./jarvisService");
+const proposalService_1 = require("./proposalService");
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 3001;
 const allowedOrigins = [
@@ -323,6 +324,84 @@ app.post('/api/jarvis/query', async (req, res) => {
         const { prompt } = req.body;
         const response = await jarvisService.query(prompt || '');
         res.json({ success: true, ...response });
+    }
+    catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+// Phase 7: Controlled Jarvis Actions (Proposals)
+const proposalService = (0, proposalService_1.getProposalService)();
+app.get('/api/jarvis/proposals', async (req, res) => {
+    try {
+        const status = req.query.status;
+        const list = await proposalService.listProposals(status);
+        res.json(list);
+    }
+    catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+app.get('/api/jarvis/proposals/:id', async (req, res) => {
+    try {
+        const proposal = await proposalService.getProposal(req.params.id);
+        if (!proposal) {
+            res.status(404).json({ error: 'Proposal not found' });
+            return;
+        }
+        res.json(proposal);
+    }
+    catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+app.post('/api/jarvis/proposals', async (req, res) => {
+    try {
+        const proposal = await proposalService.createProposal(req.body);
+        res.json({ success: true, proposal });
+    }
+    catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+app.post('/api/jarvis/proposals/generate', async (req, res) => {
+    try {
+        const { type, contradictionId, sourceDoc, targetDoc } = req.body;
+        if (type === 'contradiction' && contradictionId) {
+            const contradictions = await jarvisService.detectContradictions();
+            const target = contradictions.find((c) => c.id === contradictionId);
+            if (!target) {
+                res.status(404).json({ error: 'Contradiction not found' });
+                return;
+            }
+            const proposal = await proposalService.generateProposalFromContradiction(target);
+            res.json({ success: true, proposal });
+            return;
+        }
+        if (type === 'connection' && sourceDoc && targetDoc) {
+            const proposal = await proposalService.generateProposalFromConnection(sourceDoc, targetDoc);
+            res.json({ success: true, proposal });
+            return;
+        }
+        res.status(400).json({ error: 'Invalid generate proposal request' });
+    }
+    catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+app.post('/api/jarvis/proposals/:id/accept', async (req, res) => {
+    try {
+        const result = await proposalService.acceptProposal(req.params.id);
+        res.json(result);
+    }
+    catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+app.post('/api/jarvis/proposals/:id/reject', async (req, res) => {
+    try {
+        const { reason } = req.body || {};
+        const result = await proposalService.rejectProposal(req.params.id, reason);
+        res.json(result);
     }
     catch (err) {
         res.status(500).json({ success: false, error: err.message });

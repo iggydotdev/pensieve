@@ -18,6 +18,8 @@ import {
   JarvisInsight,
   Document,
   DocumentChunk,
+  JarvisProposal,
+  ProposalStatus,
 } from './types';
 
 const API_BASE = '/api';
@@ -280,6 +282,71 @@ export async function sendJarvisQuery(prompt: string): Promise<KnowledgeResponse
     body: JSON.stringify({ prompt }),
   });
   if (!res.ok) throw new Error('Failed to query Jarvis');
+  return res.json();
+}
+
+// Phase 7: Controlled Jarvis Actions (Proposals)
+export async function fetchJarvisProposals(status?: ProposalStatus): Promise<JarvisProposal[]> {
+  const url = status ? `${API_BASE}/jarvis/proposals?status=${status}` : `${API_BASE}/jarvis/proposals`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Failed to fetch proposals');
+  return res.json();
+}
+
+export async function fetchJarvisProposal(id: string): Promise<JarvisProposal> {
+  const res = await fetch(`${API_BASE}/jarvis/proposals/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(`Failed to fetch proposal ${id}`);
+  return res.json();
+}
+
+export async function createJarvisProposal(payload: {
+  title: string;
+  reason: string;
+  actionType: string;
+  targetFilename: string;
+  proposedContent: string;
+  commitMessage?: string;
+}): Promise<{ success: boolean; proposal: JarvisProposal }> {
+  const res = await fetch(`${API_BASE}/jarvis/proposals`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to create proposal');
+  return res.json();
+}
+
+export async function generateJarvisProposal(payload: {
+  type: 'contradiction' | 'connection';
+  contradictionId?: string;
+  sourceDoc?: string;
+  targetDoc?: string;
+}): Promise<{ success: boolean; proposal: JarvisProposal }> {
+  const res = await fetch(`${API_BASE}/jarvis/proposals/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Failed to generate proposal');
+  return res.json();
+}
+
+export async function acceptJarvisProposal(id: string): Promise<{ success: boolean; proposal: JarvisProposal; commitHash?: string }> {
+  const res = await fetch(`${API_BASE}/jarvis/proposals/${encodeURIComponent(id)}/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error(`Failed to accept proposal ${id}`);
+  return res.json();
+}
+
+export async function rejectJarvisProposal(id: string, reason?: string): Promise<{ success: boolean; proposal: JarvisProposal }> {
+  const res = await fetch(`${API_BASE}/jarvis/proposals/${encodeURIComponent(id)}/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason }),
+  });
+  if (!res.ok) throw new Error(`Failed to reject proposal ${id}`);
   return res.json();
 }
 
