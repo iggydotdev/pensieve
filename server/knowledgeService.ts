@@ -1,3 +1,4 @@
+import { getVaultPath } from './gitService';
 /**
  * KnowledgeService — Hybrid RAG retrieval with Reciprocal Rank Fusion.
  *
@@ -32,7 +33,7 @@ export class KnowledgeService {
    */
   public async query(queryText: string, model?: string): Promise<KnowledgeResponse> {
     const cleanQuery = queryText.trim();
-    const commitHash = await getLatestCommitHash();
+    const commitHash = await getLatestCommitHash(this.indexer.getVaultPath());
     const ollamaModel = model || DEFAULT_MODEL;
 
     // === Signal 1: BM25-style keyword search ===
@@ -44,7 +45,7 @@ export class KnowledgeService {
 
     // === Signal 2: Dense vector cosine similarity ===
     const vectorRanking: Map<string, number> = new Map();
-    const embedder = getEmbeddingService();
+    const embedder = getEmbeddingService(this.indexer.getVaultPath());
     try {
       const queryVector = await embedder.embedText(cleanQuery);
       if (queryVector) {
@@ -313,7 +314,7 @@ export class KnowledgeService {
   }
 
   public async getContext(topicOrQuery: string): Promise<{ topic: string; commitHash: string; documents: Document[]; chunks: DocumentChunk[] }> {
-    const commitHash = await getLatestCommitHash();
+    const commitHash = await getLatestCommitHash(this.indexer.getVaultPath());
     const scored = await this.indexer.searchWeighted(topicOrQuery, 5);
     const docs = scored.map((s) => s.document);
     const chunks: DocumentChunk[] = [];
@@ -328,11 +329,12 @@ export class KnowledgeService {
   }
 }
 
-let knowledgeInstance: KnowledgeService | null = null;
-
-export function getKnowledgeService(): KnowledgeService {
-  if (!knowledgeInstance) {
-    knowledgeInstance = new KnowledgeService();
+const instances = new Map<string, KnowledgeService>();
+export function getKnowledgeService(vaultPath = getVaultPath()): KnowledgeService {
+  let instance = instances.get(vaultPath);
+  if (!instance) {
+    instance = new KnowledgeService(getIndexerService(vaultPath));
+    instances.set(vaultPath, instance);
   }
-  return knowledgeInstance;
+  return instance;
 }

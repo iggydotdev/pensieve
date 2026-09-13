@@ -151,16 +151,18 @@ async function gitAutoCommit(filename, action = 'Update', customPath) {
         await initGitRepo(customPath);
         await stageVaultFile(filename, customPath);
         const git = getGit(customPath);
-        const status = await git.status();
-        if (!hasStagedChanges(status)) {
+        const staged = await git.diff(['--cached', '--name-only', '--', filename]);
+        if (!staged.trim()) {
             return { success: true, skipped: true, message: 'No vault changes to commit' };
         }
         const timestamp = formatTimestamp();
         const cleanTitle = filename.replace(/\.md$/, '');
         const commitMsg = `${action} ${cleanTitle} - ${timestamp}`;
-        const result = await git.commit(commitMsg);
+        const result = await git.commit(commitMsg, [filename]);
+        if (!result.commit)
+            throw new Error('Git did not create a commit');
         console.log(`[Git Auto-Commit] ${commitMsg}`);
-        return { success: true, message: commitMsg, commitHash: result.commit || 'unknown' };
+        return { success: true, message: commitMsg, commitHash: result.commit };
     }
     catch (err) {
         console.error('[Git Auto-Commit Error]:', err?.message || err);
@@ -182,7 +184,7 @@ async function gitManualCheckpoint(customMessage, customPath) {
             : `checkpoint - ${timestamp}`;
         const result = await git.commit(commitMsg);
         console.log(`[Git Checkpoint] ${commitMsg}`);
-        return { success: true, message: commitMsg, commitHash: result.commit || 'unknown' };
+        return { success: true, message: commitMsg, commitHash: result.commit };
     }
     catch (err) {
         console.error('[Git Checkpoint Error]:', err?.message || err);

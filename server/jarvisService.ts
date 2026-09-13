@@ -1,3 +1,4 @@
+import { getVaultPath } from './gitService';
 import { getIndexerService, IndexerService } from './indexerService';
 import { getKnowledgeService, KnowledgeService } from './knowledgeService';
 import { getLatestCommitHash } from './gitService';
@@ -229,11 +230,12 @@ export class JarvisService {
   }
 }
 
-let jarvisInstance: JarvisService | null = null;
-
-export function getJarvisService(): JarvisService {
-  if (!jarvisInstance) {
-    jarvisInstance = new JarvisService();
+const instances = new Map<string, JarvisService>();
+export function getJarvisService(vaultPath = getVaultPath()): JarvisService {
+  let instance = instances.get(vaultPath);
+  if (!instance) {
+    instance = new JarvisService(getIndexerService(vaultPath), getKnowledgeService(vaultPath));
+    instances.set(vaultPath, instance);
   }
-  return jarvisInstance;
+  return instance;
 }

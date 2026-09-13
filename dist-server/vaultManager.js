@@ -21,11 +21,12 @@ exports.pushVault = pushVault;
 exports.syncVault = syncVault;
 const fs_extra_1 = __importDefault(require("fs-extra"));
 const path_1 = __importDefault(require("path"));
+const vaultContext_1 = require("./vaultContext");
 const vaultService_1 = require("./vaultService");
 const gitService_1 = require("./gitService");
 const agentService_1 = require("./agentService");
 function getPensieveConfigPath() {
-    return path_1.default.resolve(process.cwd(), '.pensieve', 'config.json');
+    return path_1.default.resolve(process.env.PENSIEVE_STATE_DIR || path_1.default.join(process.cwd(), '.pensieve'), 'config.json');
 }
 function getDefaultVaultDir() {
     return path_1.default.resolve(process.env.PENSIEVE_VAULT_DIR || path_1.default.join(process.cwd(), 'vault'));
@@ -74,6 +75,9 @@ function setInMemoryVaultDir(dirPath) {
     activeVaultPathMemory = path_1.default.resolve(dirPath);
 }
 function getActiveVaultDirSync() {
+    const captured = vaultContext_1.vaultContext.getStore();
+    if (captured)
+        return captured;
     if (activeVaultPathMemory) {
         return activeVaultPathMemory;
     }
@@ -114,7 +118,7 @@ async function switchVault(vaultId) {
     // Invalidate server cache & re-init components for new vault
     (0, vaultService_1.invalidateVaultIndex)();
     await (0, gitService_1.initGitRepo)(resolvedPath);
-    await (0, agentService_1.buildMemoryIndex)().catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
+    await vaultContext_1.vaultContext.run(resolvedPath, () => (0, agentService_1.buildMemoryIndex)()).catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
     return { success: true, activeVault: target };
 }
 async function createOrAddVault(name, customPath, remoteUrl) {
@@ -145,7 +149,7 @@ async function createOrAddVault(name, customPath, remoteUrl) {
     setInMemoryVaultDir(targetDir);
     (0, vaultService_1.invalidateVaultIndex)();
     await (0, gitService_1.initGitRepo)(targetDir);
-    await (0, agentService_1.buildMemoryIndex)().catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
+    await vaultContext_1.vaultContext.run(targetDir, () => (0, agentService_1.buildMemoryIndex)()).catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
     return { success: true, vault: newVault };
 }
 async function removeVault(vaultId) {

@@ -154,3 +154,14 @@ Covers wiki-link parsing, vault index/backlinks (no full re-read on each open), 
 ## License
 
 Private project. See `package.json` for author info.
+
+## Data safety and production checks
+
+- New items use UUID filenames and an exclusive-create endpoint; an existing name returns HTTP 409.
+- Kanban changes only task status and preserves the body and other metadata.
+- Vault files are flat Markdown files. Nested paths, traversal, and symlink entries are rejected.
+- Proposals belong to a specific vault. Acceptance checks the original file hash and existence, rejects stale proposals, and requires a real Git commit. Failed commits restore the reviewed file when it has not been edited again.
+- Indexes, embeddings, memory, and proposals are stored separately for each vault under `.pensieve/vaults/<vault-path-hash>/`. Existing unscoped cache files are left untouched; caches rebuild. Legacy pending proposals must be regenerated so their vault and reviewed input are known.
+- Packaged Electron starts the backend on an available loopback port, waits for readiness, and loads the UI from that same origin. User notes and configuration live in Electron's writable user-data directory; the app does not bundle the developer vault.
+
+Run `npm test` for isolated regression tests, and `npm run test:production` for a build plus a disposable-vault startup/API smoke test. Tests do not contact Ollama or use your configuration.

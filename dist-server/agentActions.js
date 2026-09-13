@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.parseExplicitTaskCommand = parseExplicitTaskCommand;
 exports.parsePensieveActions = parsePensieveActions;
 exports.stripPensieveActionFences = stripPensieveActionFences;
+exports.resolveProposalTarget = resolveProposalTarget;
 exports.slugifyFilename = slugifyFilename;
 const ACTION_FENCE = /```pensieve-action\s*\n([\s\S]*?)\n```/g;
 function sanitizeTitle(raw) {
@@ -53,12 +54,12 @@ function parsePensieveActions(text) {
                 });
             }
             else if (parsed.action === 'propose_change') {
-                if (parsed.targetFilename && parsed.proposedContent) {
+                if (parsed.proposedContent) {
                     actions.push({
                         action: 'propose_change',
                         title: parsed.title,
                         reason: parsed.reason,
-                        targetFilename: String(parsed.targetFilename),
+                        targetFilename: parsed.targetFilename ? String(parsed.targetFilename) : undefined,
                         proposedContent: String(parsed.proposedContent),
                     });
                 }
@@ -72,6 +73,12 @@ function parsePensieveActions(text) {
 }
 function stripPensieveActionFences(text) {
     return text.replace(new RegExp(ACTION_FENCE.source, ACTION_FENCE.flags), '').trim();
+}
+function resolveProposalTarget(action, contextFilename) {
+    const raw = (action.targetFilename || contextFilename || '').trim();
+    if (!raw)
+        return null;
+    return raw.endsWith('.md') ? raw : `${raw}.md`;
 }
 function slugifyFilename(title) {
     const slug = title

@@ -9,10 +9,12 @@
  */
 import fs from 'fs-extra';
 import path from 'path';
+import { getVaultPath } from './gitService';
+import { vaultStateDir } from './vaultStorage';
 
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const DEFAULT_EMBED_MODEL = process.env.JARVIS_EMBED_MODEL || 'nomic-embed-text';
-const EMBEDDINGS_CACHE_PATH = path.resolve(process.cwd(), '.pensieve', 'embeddings_cache.json');
+
 
 export interface ChunkEmbedding {
   chunkId: string;
@@ -56,8 +58,10 @@ export class EmbeddingService {
   private cache: Map<string, ChunkEmbedding> = new Map();
   private available: boolean | null = null;
 
-  constructor(model?: string) {
+  private cachePath: string;
+  constructor(model?: string, vaultPath = getVaultPath()) {
     this.model = model || DEFAULT_EMBED_MODEL;
+    this.cachePath = path.join(vaultStateDir(vaultPath), 'embeddings_cache.json');
   }
 
   /**
@@ -207,8 +211,8 @@ export class EmbeddingService {
    */
   public async loadCache(): Promise<void> {
     try {
-      if (await fs.pathExists(EMBEDDINGS_CACHE_PATH)) {
-        const data: EmbeddingsCache = await fs.readJson(EMBEDDINGS_CACHE_PATH);
+      if (await fs.pathExists(this.cachePath)) {
+        const data: EmbeddingsCache = await fs.readJson(this.cachePath);
         if (data.model === this.model && data.chunks) {
           this.cache.clear();
           data.chunks.forEach((c) => this.cache.set(c.chunkId, c));
@@ -222,13 +226,13 @@ export class EmbeddingService {
 
   private async saveCache(commitHash: string): Promise<void> {
     try {
-      await fs.mkdirp(path.dirname(EMBEDDINGS_CACHE_PATH));
+      await fs.mkdirp(path.dirname(this.cachePath));
       const data: EmbeddingsCache = {
         model: this.model,
         commitHash,
         chunks: Array.from(this.cache.values()),
       };
-      await fs.writeJson(EMBEDDINGS_CACHE_PATH, data);
+      await fs.writeJson(this.cachePath, data);
     } catch (e) {
       console.warn('[EmbeddingService] Failed to save cache:', e);
     }
@@ -239,11 +243,9 @@ export class EmbeddingService {
   }
 }
 
-let embeddingInstance: EmbeddingService | null = null;
-
-export function getEmbeddingService(): EmbeddingService {
-  if (!embeddingInstance) {
-    embeddingInstance = new EmbeddingService();
-  }
-  return embeddingInstance;
+const instances = new Map<string, EmbeddingService>();
+export function getEmbeddingService(vaultPath = getVaultPath()): EmbeddingService {
+  let instance = instances.get(vaultPath);
+  if (!instance) { instance = new EmbeddingService(undefined, vaultPath); instances.set(vaultPath, instance); }
+  return instance;
 }

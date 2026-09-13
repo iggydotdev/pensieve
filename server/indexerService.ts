@@ -1,9 +1,19 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { safeVaultPath, vaultStateDir } from './vaultStorage';
 import { getVaultPath, getLatestCommitHash, getChangedFilesBetweenCommits } from './gitService';
-import { parseDocumentFile, chunkDocument } from './markdownParser';
+import { parseDocumentFile as parseFile, chunkDocument } from './markdownParser';
 import { getEmbeddingService } from './embeddingService';
 import { Document, IndexState, IndexStructures, GraphNode, GraphLink } from './types';
+
+async function parseDocumentFile(fullPath: string, commit: string) {
+  try {
+    return await parseFile(safeVaultPath(path.dirname(fullPath), path.basename(fullPath)), commit);
+  } catch (err) {
+    console.warn('[IndexerService] Skipping unsafe file:', fullPath);
+    return null;
+  }
+}
 
 export class IndexerService {
   private vaultPath: string;
@@ -13,11 +23,14 @@ export class IndexerService {
 
   constructor(vaultPath?: string) {
     this.vaultPath = vaultPath || getVaultPath();
-    this.indexPath = path.resolve(process.cwd(), '.pensieve', 'index_state.json');
+    this.indexPath = path.join(vaultStateDir(this.vaultPath), 'index_state.json');
   }
 
   public setVaultPath(dir: string) {
     this.vaultPath = path.resolve(dir);
+    this.indexPath = path.join(vaultStateDir(this.vaultPath), 'index_state.json');
+    this.documents.clear();
+    this.currentState = null;
   }
 
   public async getStoredIndexState(): Promise<IndexState | null> {
@@ -81,7 +94,7 @@ export class IndexerService {
     const currentCommit = await getLatestCommitHash(this.vaultPath);
     const stored = await this.getStoredIndexState();
 
-    if (!stored || !stored.repositoryCommit || stored.repositoryCommit === 'initial') {
+    if (this.documents.size === 0 || !stored || !stored.repositoryCommit || stored.repositoryCommit === 'initial') {
       return this.fullIndex();
     }
 
@@ -145,7 +158,7 @@ export class IndexerService {
    * Non-blocking: if Ollama is offline, this silently does nothing.
    */
   private async computeEmbeddings(docs: Document[], commitHash: string): Promise<void> {
-    const embedder = getEmbeddingService();
+    const embedder = getEmbeddingService(this.vaultPath);
     try {
       if (!(await embedder.isAvailable())) return;
 
@@ -225,6 +238,8 @@ export class IndexerService {
     };
   }
 
+  public getVaultPath(): string { return this.vaultPath; }
+
   public async getAllDocuments(): Promise<Document[]> {
     if (this.documents.size === 0) {
       await this.incrementalIndex();
@@ -237,7 +252,7 @@ export class IndexerService {
     if (this.documents.has(cleanId)) {
       return this.documents.get(cleanId)!;
     }
-    const fullPath = path.join(this.vaultPath, cleanId);
+    const fullPath = safeVaultPath(this.vaultPath, cleanId);
     if (await fs.pathExists(fullPath)) {
       const commit = await getLatestCommitHash(this.vaultPath);
       const doc = await parseDocumentFile(fullPath, commit);
@@ -287,11 +302,12 @@ export class IndexerService {
   }
 }
 
-let indexerInstance: IndexerService | null = null;
-
-export function getIndexerService(): IndexerService {
-  if (!indexerInstance) {
-    indexerInstance = new IndexerService();
+const instances = new Map<string, IndexerService>();
+export function getIndexerService(vaultPath = getVaultPath()): IndexerService {
+  let instance = instances.get(vaultPath);
+  if (!instance) {
+    instance = new IndexerService(vaultPath);
+    instances.set(vaultPath, instance);
   }
-  return indexerInstance;
+  return instance;
 }

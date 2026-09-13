@@ -1,6 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
 import matter from 'gray-matter';
+import { safeVaultPath, withVaultWrite, writeVaultFile } from './vaultStorage';
 import { gitAutoCommit } from './gitService';
 
 export type VaultItemType = 'note' | 'task' | 'diagram' | 'chat';
@@ -59,15 +60,7 @@ export async function ensureVaultDir() {
 }
 
 export function resolveVaultFilePath(filename: string): string {
-  const vaultDir = getVaultDir();
-  const cleanFilename = filename.endsWith('.md') ? filename : `${filename}.md`;
-  const targetPath = path.resolve(vaultDir, cleanFilename);
-  const relative = path.relative(vaultDir, targetPath);
-
-  if (relative.startsWith('..') || path.isAbsolute(relative) || relative === '') {
-    throw new Error(`Invalid vault filename: ${filename}`);
-  }
-  return targetPath;
+  return safeVaultPath(getVaultDir(), filename);
 }
 
 export function extractWikiLinks(body: string): string[] {
@@ -135,31 +128,31 @@ export function invalidateVaultIndex() {
   cachedIndex = null;
 }
 
-async function vaultSignature(): Promise<string> {
-  await ensureVaultDir();
-  const files = (await fs.readdir(getVaultDir()))
+async function vaultSignature(dir: string): Promise<string> {
+  await fs.mkdirp(dir);
+  const files = (await fs.readdir(dir))
     .filter((f) => f.endsWith('.md'))
     .sort();
   const parts = await Promise.all(files.map(async (f) => {
-    const st = await fs.stat(path.join(getVaultDir(), f));
+    const st = await fs.lstat(path.join(dir, f));
     return `${f}:${st.size}:${Math.round(st.mtimeMs)}`;
   }));
-  return parts.join('|');
+  return dir + ':' + parts.join('|');
 }
 
 export async function loadVaultIndex(force = false): Promise<VaultIndexEntry[]> {
-  const signature = await vaultSignature();
+  const dir = getVaultDir();
+  const signature = await vaultSignature(dir);
   if (!force && cachedIndex && cachedIndex.signature === signature) {
     return Array.from(cachedIndex.entries.values());
   }
 
-  const dir = getVaultDir();
   const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.md'));
   const entries = new Map<string, VaultIndexEntry>();
 
   for (const filename of files) {
     try {
-      const rawContent = await fs.readFile(path.join(dir, filename), 'utf-8');
+      const rawContent = await fs.readFile(safeVaultPath(dir, filename), 'utf-8');
       entries.set(filename, parseRawNote(filename, rawContent));
     } catch (err) {
       console.error(`Error reading ${filename}:`, err);
@@ -208,7 +201,7 @@ export async function getVaultNote(filename: string): Promise<NoteFile | null> {
   const filePath = resolveVaultFilePath(filename);
   const cleanFilename = path.basename(filePath);
   const entries = await loadVaultIndex();
-  const note = cachedIndex?.entries.get(cleanFilename);
+  const note = entries.find((entry) => entry.filename === cleanFilename);
   if (!note) {
     return null;
   }
@@ -237,9 +230,14 @@ export async function saveVaultNote(filename: string, payload: {
   due?: string;
   model?: string;
   content: string;
-}) {
-  await ensureVaultDir();
-  const filePath = resolveVaultFilePath(filename);
+}, options: { createOnly?: boolean; vaultPath?: string } = {}) {
+  const vault = options.vaultPath || getVaultDir();
+  return withVaultWrite(vault, () => saveVaultNoteUnlocked(vault, filename, payload, options.createOnly));
+}
+
+async function saveVaultNoteUnlocked(vault: string, filename: string, payload: Parameters<typeof saveVaultNote>[1], createOnly = false) {
+  await fs.mkdirp(vault);
+  const filePath = safeVaultPath(vault, filename);
   const cleanFilename = path.basename(filePath);
 
   let existingFrontmatter: Record<string, any> = {};
@@ -280,11 +278,11 @@ export async function saveVaultNote(filename: string, payload: {
   }
 
   const newRawContent = matter.stringify(payload.content, frontmatter);
-  await fs.writeFile(filePath, newRawContent, 'utf-8');
+  await writeVaultFile(vault, cleanFilename, newRawContent, createOnly);
   invalidateVaultIndex();
 
   const actionStr = isNew ? 'Create' : 'Update';
-  const gitRes = await gitAutoCommit(cleanFilename, actionStr);
+  const gitRes = await gitAutoCommit(cleanFilename, actionStr, vault);
 
   return {
     filename: cleanFilename,
@@ -292,16 +290,31 @@ export async function saveVaultNote(filename: string, payload: {
   };
 }
 
-export async function deleteVaultNote(filename: string) {
-  await ensureVaultDir();
-  const filePath = resolveVaultFilePath(filename);
-  const cleanFilename = path.basename(filePath);
+export async function updateTaskStatus(filename: string, status: string) {
+  if (!['backlog', 'todo', 'in_progress', 'done'].includes(status)) throw new Error('Invalid task status');
+  const vault = getVaultDir();
+  return withVaultWrite(vault, async () => {
+    const raw = await fs.readFile(safeVaultPath(vault, filename), 'utf8');
+    const parsed = matter(raw);
+    if (parsed.data.type !== 'task') throw new Error('Note is not a task');
+    const content = matter.stringify(parsed.content, {
+      ...parsed.data, status, updatedAt: new Date().toISOString(),
+    });
+    const cleanFilename = path.basename(safeVaultPath(vault, filename));
+    await writeVaultFile(vault, cleanFilename, content);
+    invalidateVaultIndex();
+    return { filename: cleanFilename, git: await gitAutoCommit(cleanFilename, 'Update task status', vault) };
+  });
+}
 
-  if (await fs.pathExists(filePath)) {
+export async function deleteVaultNote(filename: string) {
+  const vault = getVaultDir();
+  return withVaultWrite(vault, async () => {
+    const filePath = safeVaultPath(vault, filename);
+    if (!await fs.pathExists(filePath)) return { success: false, error: 'File not found' };
     await fs.remove(filePath);
     invalidateVaultIndex();
-    await gitAutoCommit(cleanFilename, 'Delete');
+    await gitAutoCommit(path.basename(filePath), 'Delete', vault);
     return { success: true };
-  }
-  return { success: false, error: 'File not found' };
+  });
 }

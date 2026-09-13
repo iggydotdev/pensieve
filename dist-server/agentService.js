@@ -11,6 +11,8 @@ exports.sendOllamaChatMessage = sendOllamaChatMessage;
 exports.saveChatToVault = saveChatToVault;
 const fs_extra_1 = __importDefault(require("fs-extra"));
 const path_1 = __importDefault(require("path"));
+const node_crypto_1 = require("node:crypto");
+const vaultStorage_1 = require("./vaultStorage");
 const gray_matter_1 = __importDefault(require("gray-matter"));
 const vaultService_1 = require("./vaultService");
 const gitService_1 = require("./gitService");
@@ -19,7 +21,7 @@ const knowledgeService_1 = require("./knowledgeService");
 const jarvisService_1 = require("./jarvisService");
 const proposalService_1 = require("./proposalService");
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
-const MEMORY_INDEX_PATH = path_1.default.resolve(process.cwd(), '.pensieve', 'memory_index.json');
+const memoryIndexPath = () => path_1.default.join((0, vaultStorage_1.vaultStateDir)((0, vaultService_1.getVaultDir)()), 'memory_index.json');
 async function fetchOllamaModels() {
     try {
         const res = await fetch(`${OLLAMA_BASE_URL}/api/tags`);
@@ -114,14 +116,14 @@ async function buildMemoryIndex(customPersona, recentNotesLimit = 6) {
         activeTasks,
         topLinkedNotes,
     };
-    await fs_extra_1.default.mkdirp(path_1.default.dirname(MEMORY_INDEX_PATH));
-    await fs_extra_1.default.writeJson(MEMORY_INDEX_PATH, index, { spaces: 2 });
+    await fs_extra_1.default.mkdirp(path_1.default.dirname(memoryIndexPath()));
+    await fs_extra_1.default.writeJson(memoryIndexPath(), index, { spaces: 2 });
     return index;
 }
 async function getStoredMemoryIndex() {
     try {
-        if (await fs_extra_1.default.pathExists(MEMORY_INDEX_PATH)) {
-            return await fs_extra_1.default.readJson(MEMORY_INDEX_PATH);
+        if (await fs_extra_1.default.pathExists(memoryIndexPath())) {
+            return await fs_extra_1.default.readJson(memoryIndexPath());
         }
     }
     catch (e) {
@@ -139,7 +141,7 @@ async function sendOllamaChatMessage(payload) {
     const explicitTaskTitle = (0, agentActions_1.parseExplicitTaskCommand)(lastUserMsg);
     let explicitTaskFilename = null;
     if (explicitTaskTitle) {
-        explicitTaskFilename = `task-${(0, agentActions_1.slugifyFilename)(explicitTaskTitle)}-${Date.now().toString(36)}.md`;
+        explicitTaskFilename = `task-${(0, agentActions_1.slugifyFilename)(explicitTaskTitle)}-${(0, node_crypto_1.randomUUID)()}.md`;
         await (0, vaultService_1.saveVaultNote)(explicitTaskFilename, {
             title: explicitTaskTitle,
             type: 'task',
@@ -147,7 +149,7 @@ async function sendOllamaChatMessage(payload) {
             priority: 'medium',
             tags: ['task', 'cli'],
             content: `# Task: ${explicitTaskTitle}\n\nCreated via \`/task\` command.`,
-        });
+        }, { createOnly: true });
     }
     // 2. Query Knowledge & Jarvis services for RAG sources, contradictions, and commit provenance
     const knowledgeService = (0, knowledgeService_1.getKnowledgeService)();
@@ -170,9 +172,13 @@ async function sendOllamaChatMessage(payload) {
     const contradictionWarning = relevantContradictions.length > 0
         ? `\n[ATTENTION: Detected Potential Contradiction in Vault]\n${relevantContradictions.map(c => `• ${c.topic}: ${c.conflictReason} (Between [[${c.documentA.title}]] and [[${c.documentB.title}]])`).join('\n')}\n`
         : '';
+    const stageLine = payload.context?.filename
+        ? `- The user is currently viewing [[${payload.context.filename}]]${payload.context.title ? ` ("${payload.context.title}")` : ''} in the ${payload.context.view || 'vault'} view. Prefer this file when proposing changes unless they name another.`
+        : '- No specific document is open.';
     const memoryContext = `
 [JARVIS GIT-NATIVE KNOWLEDGE CONTEXT — Commit: ${commitHash.slice(0, 7)}]
 - Vault Notes: ${memoryIndex.stats.totalNotes} | Tasks: ${memoryIndex.stats.totalTasks} (Active: ${memoryIndex.stats.activeTasks}) | Whiteboards: ${memoryIndex.stats.totalDiagrams ?? 0}
+${stageLine}
 
 - Traceable Retrieved Sources:
 ${sourceCitations || 'No matching direct source documents.'}
@@ -211,7 +217,7 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
         const generatedProposals = [];
         for (const action of structuredActions) {
             if (action.action === 'create_task') {
-                const taskFilename = `task-${(0, agentActions_1.slugifyFilename)(action.title)}-${Date.now().toString(36)}.md`;
+                const taskFilename = `task-${(0, agentActions_1.slugifyFilename)(action.title)}-${(0, node_crypto_1.randomUUID)()}.md`;
                 await (0, vaultService_1.saveVaultNote)(taskFilename, {
                     title: action.title,
                     type: 'task',
@@ -219,15 +225,18 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
                     priority: action.priority || 'medium',
                     tags: ['task', 'ai-generated'],
                     content: `# Task: ${action.title}\n\nCreated by Jarvis from structured action block.`,
-                });
+                }, { createOnly: true });
                 created.push(taskFilename);
             }
-            else if (action.action === 'propose_change' && action.targetFilename && action.proposedContent) {
+            else if (action.action === 'propose_change' && action.proposedContent) {
+                const targetFilename = (0, agentActions_1.resolveProposalTarget)(action, payload.context?.filename);
+                if (!targetFilename)
+                    continue;
                 const prop = await proposalService.createProposal({
-                    title: action.title || `Update ${action.targetFilename}`,
+                    title: action.title || `Update ${targetFilename}`,
                     reason: action.reason || 'Jarvis proposed modification',
                     actionType: 'modify_document',
-                    targetFilename: action.targetFilename,
+                    targetFilename,
                     proposedContent: action.proposedContent,
                 });
                 generatedProposals.push(prop);
@@ -288,8 +297,8 @@ async function saveChatToVault(filename, messages = [], model = 'jarvis') {
     await fs_extra_1.default.mkdirp(VAULT_DIR);
     const cleanFilename = filename
         ? (filename.endsWith('.md') ? filename : `${filename}.md`)
-        : `chat-${new Date().toISOString().slice(0, 10)}-${Math.floor(Math.random() * 1000)}.md`;
-    const filePath = path_1.default.join(VAULT_DIR, cleanFilename);
+        : `chat-${new Date().toISOString().slice(0, 10)}-${(0, node_crypto_1.randomUUID)()}.md`;
+    const filePath = (0, vaultStorage_1.safeVaultPath)(VAULT_DIR, cleanFilename);
     const fullText = messages.map(m => m.content).join('\n');
     const wikiLinks = (0, vaultService_1.extractWikiLinks)(fullText);
     let markdownBody = `# Jarvis Session: ${cleanFilename.replace(/\.md$/, '')}\n\n`;
@@ -317,7 +326,9 @@ async function saveChatToVault(filename, messages = [], model = 'jarvis') {
         links: wikiLinks,
     };
     const rawFileContent = gray_matter_1.default.stringify(markdownBody, frontmatter);
-    await fs_extra_1.default.writeFile(filePath, rawFileContent, 'utf-8');
-    await (0, gitService_1.gitAutoCommit)(cleanFilename, 'Update Jarvis Session');
+    await (0, vaultStorage_1.withVaultWrite)(VAULT_DIR, async () => {
+        await (0, vaultStorage_1.writeVaultFile)(VAULT_DIR, cleanFilename, rawFileContent, !filename);
+        await (0, gitService_1.gitAutoCommit)(cleanFilename, 'Update Jarvis Session', VAULT_DIR);
+    });
     return { filename: cleanFilename, title: frontmatter.title };
 }

@@ -16,14 +16,15 @@
     "dev:server": "tsx watch server/server.ts",
     "dev:client": "vite",
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
-    "build:server": "tsc -p tsconfig.server.json",
+    "build:server": "tsc -p tsconfig.server.json && node scripts/prepare-server.mjs",
     "build": "tsc && vite build && npm run build:server",
     "preview": "vite preview",
     "tui": "tsx tui/index.tsx",
     "desktop": "electron electron/main.cjs",
     "build:desktop": "npm run build && electron-builder --linux",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:production": "npm run build && node scripts/smoke-server.mjs"
   },
   "build": {
     "appId": "com.pensieve.app",
@@ -36,8 +37,7 @@
       "dist-server/**/*",
       "electron/**/*",
       "server/**/*",
-      "tui/**/*",
-      "vault/**/*"
+      "tui/**/*"
     ],
     "linux": {
       "target": [

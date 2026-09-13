@@ -25,6 +25,8 @@ export interface JarvisProposal {
   status: ProposalStatus;
   createdAt: string;
   targetPath: string;
+  originalExists?: boolean;
+  originalHash?: string;
   diff: ProposalDiff;
   commitMessage: string;
   auditTrail?: {

@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { vaultContext } from './vaultContext';
 import { invalidateVaultIndex } from './vaultService';
 import { initGitRepo, getGitStatus, pullGitRemote, pushGitRemote, syncGitRemote } from './gitService';
 import { buildMemoryIndex } from './agentService';
@@ -19,7 +20,7 @@ export interface PensieveConfigFile {
 }
 
 function getPensieveConfigPath(): string {
-  return path.resolve(process.cwd(), '.pensieve', 'config.json');
+  return path.resolve(process.env.PENSIEVE_STATE_DIR || path.join(process.cwd(), '.pensieve'), 'config.json');
 }
 
 export function getDefaultVaultDir(): string {
@@ -77,6 +78,8 @@ export function setInMemoryVaultDir(dirPath: string) {
 }
 
 export function getActiveVaultDirSync(): string {
+  const captured = vaultContext.getStore();
+  if (captured) return captured;
   if (activeVaultPathMemory) {
     return activeVaultPathMemory;
   }
@@ -125,7 +128,7 @@ export async function switchVault(vaultId: string): Promise<{ success: boolean; 
   // Invalidate server cache & re-init components for new vault
   invalidateVaultIndex();
   await initGitRepo(resolvedPath);
-  await buildMemoryIndex().catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
+  await vaultContext.run(resolvedPath, () => buildMemoryIndex()).catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
 
   return { success: true, activeVault: target };
 }
@@ -166,7 +169,7 @@ export async function createOrAddVault(
   setInMemoryVaultDir(targetDir);
   invalidateVaultIndex();
   await initGitRepo(targetDir);
-  await buildMemoryIndex().catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
+  await vaultContext.run(targetDir, () => buildMemoryIndex()).catch((err) => console.warn('[VaultManager] Memory index rebuild warning:', err));
 
   return { success: true, vault: newVault };
 }

@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.JarvisService = void 0;
 exports.getJarvisService = getJarvisService;
+const gitService_1 = require("./gitService");
 const indexerService_1 = require("./indexerService");
 const knowledgeService_1 = require("./knowledgeService");
 class JarvisService {
@@ -194,10 +195,12 @@ class JarvisService {
     }
 }
 exports.JarvisService = JarvisService;
-let jarvisInstance = null;
-function getJarvisService() {
-    if (!jarvisInstance) {
-        jarvisInstance = new JarvisService();
+const instances = new Map();
+function getJarvisService(vaultPath = (0, gitService_1.getVaultPath)()) {
+    let instance = instances.get(vaultPath);
+    if (!instance) {
+        instance = new JarvisService((0, indexerService_1.getIndexerService)(vaultPath), (0, knowledgeService_1.getKnowledgeService)(vaultPath));
+        instances.set(vaultPath, instance);
     }
-    return jarvisInstance;
+    return instance;
 }

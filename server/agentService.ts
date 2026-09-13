@@ -1,5 +1,7 @@
 import fs from 'fs-extra';
 import path from 'path';
+import { randomUUID } from 'node:crypto';
+import { safeVaultPath, vaultStateDir, withVaultWrite, writeVaultFile } from './vaultStorage';
 import matter from 'gray-matter';
 import { getAllVaultNotes, extractWikiLinks, saveVaultNote, loadVaultIndex, getVaultDir, NoteMetadata } from './vaultService';
 import { gitAutoCommit, getLatestCommitHash } from './gitService';
@@ -16,7 +18,7 @@ import { getProposalService } from './proposalService';
 import { ChatMessage, MemoryIndex, MemoryIndexStats, KnowledgeSource, JarvisProposal, ContradictionResult, JarvisStageContext } from './types';
 
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
-const MEMORY_INDEX_PATH = path.resolve(process.cwd(), '.pensieve', 'memory_index.json');
+const memoryIndexPath = () => path.join(vaultStateDir(getVaultDir()), 'memory_index.json');
 
 export type { ChatMessage, MemoryIndex, MemoryIndexStats };
 
@@ -125,16 +127,16 @@ export async function buildMemoryIndex(customPersona?: string, recentNotesLimit 
     topLinkedNotes,
   };
 
-  await fs.mkdirp(path.dirname(MEMORY_INDEX_PATH));
-  await fs.writeJson(MEMORY_INDEX_PATH, index, { spaces: 2 });
+  await fs.mkdirp(path.dirname(memoryIndexPath()));
+  await fs.writeJson(memoryIndexPath(), index, { spaces: 2 });
 
   return index;
 }
 
 export async function getStoredMemoryIndex(): Promise<MemoryIndex | null> {
   try {
-    if (await fs.pathExists(MEMORY_INDEX_PATH)) {
-      return await fs.readJson(MEMORY_INDEX_PATH);
+    if (await fs.pathExists(memoryIndexPath())) {
+      return await fs.readJson(memoryIndexPath());
     }
   } catch (e) {
     console.error('Error reading memory index:', e);
@@ -160,7 +162,7 @@ export async function sendOllamaChatMessage(payload: {
   const explicitTaskTitle = parseExplicitTaskCommand(lastUserMsg);
   let explicitTaskFilename: string | null = null;
   if (explicitTaskTitle) {
-    explicitTaskFilename = `task-${slugifyFilename(explicitTaskTitle)}-${Date.now().toString(36)}.md`;
+    explicitTaskFilename = `task-${slugifyFilename(explicitTaskTitle)}-${randomUUID()}.md`;
     await saveVaultNote(explicitTaskFilename, {
       title: explicitTaskTitle,
       type: 'task',
@@ -168,7 +170,7 @@ export async function sendOllamaChatMessage(payload: {
       priority: 'medium',
       tags: ['task', 'cli'],
       content: `# Task: ${explicitTaskTitle}\n\nCreated via \`/task\` command.`,
-    });
+    }, { createOnly: true });
   }
 
   // 2. Query Knowledge & Jarvis services for RAG sources, contradictions, and commit provenance
@@ -249,7 +251,7 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
 
     for (const action of structuredActions) {
       if (action.action === 'create_task') {
-        const taskFilename = `task-${slugifyFilename(action.title)}-${Date.now().toString(36)}.md`;
+        const taskFilename = `task-${slugifyFilename(action.title)}-${randomUUID()}.md`;
         await saveVaultNote(taskFilename, {
           title: action.title,
           type: 'task',
@@ -257,7 +259,7 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
           priority: action.priority || 'medium',
           tags: ['task', 'ai-generated'],
           content: `# Task: ${action.title}\n\nCreated by Jarvis from structured action block.`,
-        });
+        }, { createOnly: true });
         created.push(taskFilename);
       } else if (action.action === 'propose_change' && action.proposedContent) {
         const targetFilename = resolveProposalTarget(action, payload.context?.filename);
@@ -338,9 +340,9 @@ export async function saveChatToVault(
 
   const cleanFilename = filename
     ? (filename.endsWith('.md') ? filename : `${filename}.md`)
-    : `chat-${new Date().toISOString().slice(0, 10)}-${Math.floor(Math.random() * 1000)}.md`;
+    : `chat-${new Date().toISOString().slice(0, 10)}-${randomUUID()}.md`;
 
-  const filePath = path.join(VAULT_DIR, cleanFilename);
+  const filePath = safeVaultPath(VAULT_DIR, cleanFilename);
 
   const fullText = messages.map(m => m.content).join('\n');
   const wikiLinks = extractWikiLinks(fullText);
@@ -373,9 +375,10 @@ export async function saveChatToVault(
   };
 
   const rawFileContent = matter.stringify(markdownBody, frontmatter);
-  await fs.writeFile(filePath, rawFileContent, 'utf-8');
-
-  await gitAutoCommit(cleanFilename, 'Update Jarvis Session');
+  await withVaultWrite(VAULT_DIR, async () => {
+    await writeVaultFile(VAULT_DIR, cleanFilename, rawFileContent, !filename);
+    await gitAutoCommit(cleanFilename, 'Update Jarvis Session', VAULT_DIR);
+  });
 
   return { filename: cleanFilename, title: frontmatter.title };
 }

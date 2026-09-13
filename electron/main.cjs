@@ -1,33 +1,34 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
+const fs = require('fs');
 
 let mainWindow = null;
 let serverProcess = null;
 
-function startServer() {
-  const isDev = !app.isPackaged;
-  if (isDev) {
-    console.log('[Electron] Running in dev mode, connecting to Express server on port 3001');
-    return;
-  }
-
+async function startServer() {
+  if (!app.isPackaged) return 'http://localhost:3000';
+  fs.mkdirSync(app.getPath('userData'), { recursive: true });
   const serverPath = path.join(__dirname, '../dist-server/server.js');
-  serverProcess = spawn(process.execPath, [serverPath], {
-    cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: '3001', ELECTRON_RUN_AS_NODE: '1' },
-  });
-
-  serverProcess.stdout.on('data', (data) => {
-    console.log(`[Pensieve Server]: ${data}`);
-  });
-
-  serverProcess.stderr.on('data', (data) => {
-    console.error(`[Pensieve Server Err]: ${data}`);
+  return new Promise((resolve, reject) => {
+    serverProcess = spawn(process.execPath, [serverPath], {
+      cwd: app.getPath('userData'),
+      env: { ...process.env, PORT: '0', ELECTRON_RUN_AS_NODE: '1',
+        PENSIEVE_STATIC_DIR: path.join(__dirname, '../dist') },
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+    const timer = setTimeout(() => { serverProcess.kill(); reject(new Error('Backend startup timed out')); }, 15000);
+    serverProcess.once('error', (err) => { clearTimeout(timer); reject(err); });
+    serverProcess.once('exit', (code) => { clearTimeout(timer); reject(new Error('Backend exited: ' + code)); });
+    serverProcess.on('message', (message) => {
+      if (message.type === 'ready') { clearTimeout(timer); resolve('http://127.0.0.1:' + message.port); }
+    });
+    serverProcess.stderr.on('data', (data) => console.error(String(data)));
+    serverProcess.stdout.on('data', (data) => console.log(String(data)));
   });
 }
 
-function createWindow() {
+function createWindow(startUrl) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 850,
@@ -42,9 +43,6 @@ function createWindow() {
     },
   });
 
-  const isDev = !app.isPackaged;
-  const startUrl = isDev ? 'http://localhost:3000' : `file://${path.join(__dirname, '../dist/index.html')}`;
-
   mainWindow.loadURL(startUrl);
 
   mainWindow.on('closed', () => {
@@ -52,16 +50,16 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
-  startServer();
-  createWindow();
+app.whenReady().then(async () => {
+  const startUrl = await startServer();
+  createWindow(startUrl);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+      createWindow(startUrl);
     }
   });
-});
+}).catch((err) => { dialog.showErrorBox('Pensieve could not start', err.message); app.quit(); });
 
 app.on('window-all-closed', () => {
   if (serverProcess) {

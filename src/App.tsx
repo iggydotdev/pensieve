@@ -4,6 +4,8 @@ import {
   fetchVault,
   fetchNote,
   saveNote,
+  createNote,
+  updateTaskStatusApi,
   deleteNote,
   fetchGraph,
   fetchGitStatus,
@@ -52,14 +54,14 @@ export const App: React.FC = () => {
 
   const loadVaultData = useCallback(async () => {
     try {
-      const [vaultList, graph, status, log, ollama, memIndex, vaultsList] = await Promise.all([
+      const vaultsList = await fetchVaults();
+      const [vaultList, graph, status, log, ollama, memIndex] = await Promise.all([
         fetchVault(),
         fetchGraph(),
         fetchGitStatus(),
         fetchGitLog(40),
         fetchOllamaModels().catch(() => ({ available: false, models: [] })),
         fetchMemoryIndex().catch(() => null),
-        fetchVaults().catch(() => null),
       ]);
 
       setNotes(vaultList);
@@ -70,7 +72,7 @@ export const App: React.FC = () => {
       setMemoryIndex(memIndex);
       if (vaultsList) setVaultsData(vaultsList);
 
-      if (!activeFilename && vaultList.length > 0) {
+      if ((!activeFilename || !vaultList.some((note) => note.filename === activeFilename)) && vaultList.length > 0) {
         setActiveFilename(vaultList[0].filename);
       }
     } catch (err) {
@@ -104,14 +106,16 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!activeFilename) return;
 
+    let cancelled = false;
     fetchNote(activeFilename)
       .then((noteData) => {
-        setActiveNote(noteData);
+        if (!cancelled) setActiveNote(noteData);
       })
       .catch((err) => {
         console.error(`Failed to fetch note ${activeFilename}:`, err);
       });
-  }, [activeFilename]);
+    return () => { cancelled = true; };
+  }, [activeFilename, vaultsData?.activeId]);
 
   const handleSwitchVault = async (vaultId: string) => {
     setIsLoading(true);
@@ -182,12 +186,12 @@ export const App: React.FC = () => {
   };
 
   const handleQuickCreate = async (type: VaultItemType) => {
-    const timeId = Math.floor(Math.random() * 1000);
+    const timeId = crypto.randomUUID();
 
     if (type === 'diagram') {
       const newFilename = `diagram-new-${timeId}.md`;
-      await saveNote(newFilename, {
-        title: `New Whiteboard ${timeId}`,
+      await createNote(newFilename, {
+        title: 'New Whiteboard',
         type: 'diagram',
         status: 'active',
         tags: ['diagram', 'whiteboard'],
@@ -201,9 +205,9 @@ export const App: React.FC = () => {
     }
 
     const newFilename = type === 'task' ? `task-new-${timeId}.md` : `note-new-${timeId}.md`;
-    const defaultTitle = type === 'task' ? `New Task ${timeId}` : `New Note ${timeId}`;
+    const defaultTitle = type === 'task' ? 'New Task' : 'New Note';
 
-    await saveNote(newFilename, {
+    await createNote(newFilename, {
       title: defaultTitle,
       type,
       status: type === 'task' ? 'todo' : 'draft',
@@ -229,17 +233,7 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateTaskStatus = async (filename: string, newStatus: string) => {
-    const existing = notes.find((n) => n.filename === filename);
-    await saveNote(filename, {
-      title: existing?.title,
-      type: 'task',
-      status: newStatus,
-      tags: existing?.tags,
-      keywords: existing?.keywords,
-      priority: existing?.priority,
-      due: existing?.due,
-      content: activeNote && activeNote.filename === filename ? activeNote.content : `# ${existing?.title || filename}\n\nTask details...`,
-    });
+    await updateTaskStatusApi(filename, newStatus);
 
     await loadVaultData();
   };
@@ -259,6 +253,7 @@ export const App: React.FC = () => {
 
   return (
     <JarvisProvider
+      key={vaultsData?.activeId}
       activeFilename={activeFilename}
       activeView={activeView}
       activeNote={activeNote}

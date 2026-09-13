@@ -1,10 +1,13 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
+import { vaultContext } from './vaultContext';
+import { getVaultPath } from './gitService';
 import {
   getAllVaultNotes,
   getVaultNote,
   saveVaultNote,
+  updateTaskStatus,
   deleteVaultNote,
   searchVaultNotes,
 } from './vaultService';
@@ -62,16 +65,21 @@ app.use(
     },
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use((req, _res, next) => {
+  // Management changes the active vault; ordinary operations keep their starting vault.
+  if (req.path === '/api/vaults' || req.path.startsWith('/api/vaults/')) { next(); return; }
+  vaultContext.run(getVaultPath(), next);
+});
 
 // Initialize Git Repository and Indexer on startup
-initGitRepo();
-const indexerService = getIndexerService();
-const knowledgeService = getKnowledgeService();
-const jarvisService = getJarvisService();
+
+
+
+
 
 // Trigger initial incremental index in background
-indexerService.incrementalIndex().catch((err) => console.warn('[Server] Initial index warning:', err));
+
 
 // ==========================================
 // 1. Vault Management API (Phase 1)
@@ -99,8 +107,8 @@ app.post('/api/vaults/switch', async (req, res) => {
   try {
     const { id } = req.body;
     const result = await switchVault(id);
-    indexerService.setVaultPath(result.activeVault.path);
-    await indexerService.incrementalIndex().catch(() => {});
+
+    await getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -129,7 +137,7 @@ app.post('/api/vaults/:id/pull', async (req, res) => {
   try {
     const { remoteName, branch } = req.body || {};
     const result = await pullVault(req.params.id, remoteName, branch);
-    await indexerService.incrementalIndex().catch(() => {});
+    await getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -150,7 +158,7 @@ app.post('/api/vaults/:id/sync', async (req, res) => {
   try {
     const { remoteName, branch } = req.body || {};
     const result = await syncVault(req.params.id, remoteName, branch);
-    await indexerService.incrementalIndex().catch(() => {});
+    await getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -192,11 +200,31 @@ app.get('/api/vault/:filename', async (req, res) => {
   }
 });
 
+app.put('/api/vault/:filename', async (req, res) => {
+  try {
+    const result = await saveVaultNote(req.params.filename, req.body, { createOnly: true });
+    getIndexerService().incrementalIndex().catch(console.warn);
+    res.status(201).json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(err.code === 'EEXIST' ? 409 : 400).json({ error: err.message });
+  }
+});
+
+app.patch('/api/vault/:filename/status', async (req, res) => {
+  try {
+    const result = await updateTaskStatus(req.params.filename, req.body.status);
+    getIndexerService().incrementalIndex().catch(console.warn);
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/vault/:filename', async (req, res) => {
   try {
     const result = await saveVaultNote(req.params.filename, req.body);
     // Trigger incremental indexing after note modification
-    indexerService.incrementalIndex().catch(() => {});
+    getIndexerService().incrementalIndex().catch(() => {});
     res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -206,7 +234,7 @@ app.post('/api/vault/:filename', async (req, res) => {
 app.delete('/api/vault/:filename', async (req, res) => {
   try {
     const result = await deleteVaultNote(req.params.filename);
-    indexerService.incrementalIndex().catch(() => {});
+    getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -218,7 +246,7 @@ app.delete('/api/vault/:filename', async (req, res) => {
 // ==========================================
 app.post('/api/index/full', async (req, res) => {
   try {
-    const state = await indexerService.fullIndex();
+    const state = await getIndexerService().fullIndex();
     res.json({ success: true, message: 'Full index rebuilt successfully', indexState: state });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -227,7 +255,7 @@ app.post('/api/index/full', async (req, res) => {
 
 app.post('/api/index/incremental', async (req, res) => {
   try {
-    const state = await indexerService.incrementalIndex();
+    const state = await getIndexerService().incrementalIndex();
     res.json({ success: true, message: 'Incremental index updated successfully', indexState: state });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -236,7 +264,7 @@ app.post('/api/index/incremental', async (req, res) => {
 
 app.get('/api/index/state', async (req, res) => {
   try {
-    const state = await indexerService.getStoredIndexState();
+    const state = await getIndexerService().getStoredIndexState();
     res.json(state || { repositoryCommit: 'none', indexedAt: new Date().toISOString(), documentCount: 0 });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -248,7 +276,7 @@ app.get('/api/index/state', async (req, res) => {
 // ==========================================
 app.get('/api/documents', async (req, res) => {
   try {
-    const docs = await indexerService.getAllDocuments();
+    const docs = await getIndexerService().getAllDocuments();
     res.json(docs);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -257,7 +285,7 @@ app.get('/api/documents', async (req, res) => {
 
 app.get('/api/documents/:id', async (req, res) => {
   try {
-    const data = await knowledgeService.getDocumentWithChunks(req.params.id);
+    const data = await getKnowledgeService().getDocumentWithChunks(req.params.id);
     if (!data.document) {
       res.status(404).json({ error: 'Document not found' });
       return;
@@ -271,7 +299,7 @@ app.get('/api/documents/:id', async (req, res) => {
 app.get('/api/search', async (req, res) => {
   try {
     const query = (req.query.q as string) || '';
-    const results = await indexerService.searchWeighted(query);
+    const results = await getIndexerService().searchWeighted(query);
     res.json(results);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -280,7 +308,7 @@ app.get('/api/search', async (req, res) => {
 
 app.get('/api/related/:id', async (req, res) => {
   try {
-    const related = await knowledgeService.getRelatedDocuments(req.params.id);
+    const related = await getKnowledgeService().getRelatedDocuments(req.params.id);
     res.json(related);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -290,7 +318,7 @@ app.get('/api/related/:id', async (req, res) => {
 app.get('/api/context', async (req, res) => {
   try {
     const query = (req.query.q as string) || '';
-    const ctx = await knowledgeService.getContext(query);
+    const ctx = await getKnowledgeService().getContext(query);
     res.json(ctx);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -304,7 +332,7 @@ app.post('/api/knowledge/query', async (req, res) => {
       res.status(400).json({ success: false, error: 'Query is required' });
       return;
     }
-    const response = await knowledgeService.query(query);
+    const response = await getKnowledgeService().query(query);
     res.json({ success: true, ...response });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -316,7 +344,7 @@ app.post('/api/knowledge/query', async (req, res) => {
 // ==========================================
 app.get('/api/jarvis/insights', async (req, res) => {
   try {
-    const insights = await jarvisService.getProactiveInsights();
+    const insights = await getJarvisService().getProactiveInsights();
     res.json(insights);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -325,7 +353,7 @@ app.get('/api/jarvis/insights', async (req, res) => {
 
 app.get('/api/jarvis/contradictions', async (req, res) => {
   try {
-    const contradictions = await jarvisService.detectContradictions();
+    const contradictions = await getJarvisService().detectContradictions();
     res.json(contradictions);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -335,7 +363,7 @@ app.get('/api/jarvis/contradictions', async (req, res) => {
 app.get('/api/jarvis/connections', async (req, res) => {
   try {
     const docId = (req.query.id as string) || undefined;
-    const connections = await jarvisService.discoverConnections(docId);
+    const connections = await getJarvisService().discoverConnections(docId);
     res.json(connections);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -345,7 +373,7 @@ app.get('/api/jarvis/connections', async (req, res) => {
 app.get('/api/jarvis/connections/:id', async (req, res) => {
   try {
     const docId = req.params.id;
-    const connections = await jarvisService.discoverConnections(docId);
+    const connections = await getJarvisService().discoverConnections(docId);
     res.json(connections);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -355,7 +383,7 @@ app.get('/api/jarvis/connections/:id', async (req, res) => {
 app.post('/api/jarvis/query', async (req, res) => {
   try {
     const { prompt } = req.body;
-    const response = await jarvisService.query(prompt || '');
+    const response = await getJarvisService().query(prompt || '');
     res.json({ success: true, ...response });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -363,12 +391,12 @@ app.post('/api/jarvis/query', async (req, res) => {
 });
 
 // Phase 7: Controlled Jarvis Actions (Proposals)
-const proposalService = getProposalService();
+
 
 app.get('/api/jarvis/proposals', async (req, res) => {
   try {
     const status = req.query.status as any;
-    const list = await proposalService.listProposals(status);
+    const list = await getProposalService().listProposals(status);
     res.json(list);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -377,7 +405,7 @@ app.get('/api/jarvis/proposals', async (req, res) => {
 
 app.get('/api/jarvis/proposals/:id', async (req, res) => {
   try {
-    const proposal = await proposalService.getProposal(req.params.id);
+    const proposal = await getProposalService().getProposal(req.params.id);
     if (!proposal) {
       res.status(404).json({ error: 'Proposal not found' });
       return;
@@ -390,7 +418,7 @@ app.get('/api/jarvis/proposals/:id', async (req, res) => {
 
 app.post('/api/jarvis/proposals', async (req, res) => {
   try {
-    const proposal = await proposalService.createProposal(req.body);
+    const proposal = await getProposalService().createProposal(req.body);
     res.json({ success: true, proposal });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -401,19 +429,19 @@ app.post('/api/jarvis/proposals/generate', async (req, res) => {
   try {
     const { type, contradictionId, sourceDoc, targetDoc } = req.body;
     if (type === 'contradiction' && contradictionId) {
-      const contradictions = await jarvisService.detectContradictions();
+      const contradictions = await getJarvisService().detectContradictions();
       const target = contradictions.find((c) => c.id === contradictionId);
       if (!target) {
         res.status(404).json({ error: 'Contradiction not found' });
         return;
       }
-      const proposal = await proposalService.generateProposalFromContradiction(target);
+      const proposal = await getProposalService().generateProposalFromContradiction(target);
       res.json({ success: true, proposal });
       return;
     }
 
     if (type === 'connection' && sourceDoc && targetDoc) {
-      const proposal = await proposalService.generateProposalFromConnection(sourceDoc, targetDoc);
+      const proposal = await getProposalService().generateProposalFromConnection(sourceDoc, targetDoc);
       res.json({ success: true, proposal });
       return;
     }
@@ -426,17 +454,17 @@ app.post('/api/jarvis/proposals/generate', async (req, res) => {
 
 app.post('/api/jarvis/proposals/:id/accept', async (req, res) => {
   try {
-    const result = await proposalService.acceptProposal(req.params.id);
+    const result = await getProposalService().acceptProposal(req.params.id);
     res.json(result);
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(err.message.includes('stale') ? 409 : 500).json({ success: false, error: err.message });
   }
 });
 
 app.post('/api/jarvis/proposals/:id/reject', async (req, res) => {
   try {
     const { reason } = req.body || {};
-    const result = await proposalService.rejectProposal(req.params.id, reason);
+    const result = await getProposalService().rejectProposal(req.params.id, reason);
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -478,7 +506,7 @@ app.post('/api/git/checkpoint', async (req, res) => {
   try {
     const message = req.body.message;
     const result = await gitManualCheckpoint(message);
-    indexerService.incrementalIndex().catch(() => {});
+    getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -511,7 +539,7 @@ app.post('/api/git/sync', async (req, res) => {
   try {
     const { remoteName, branch } = req.body || {};
     const result = await syncGitRemote(remoteName || 'origin', branch || 'main');
-    await indexerService.incrementalIndex().catch(() => {});
+    await getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -552,7 +580,7 @@ app.post('/api/agent/index', async (req, res) => {
 app.post('/api/agent/chat', async (req, res) => {
   try {
     const result = await sendOllamaChatMessage(req.body);
-    indexerService.incrementalIndex().catch(() => {});
+    getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -563,13 +591,25 @@ app.post('/api/agent/sessions', async (req, res) => {
   try {
     const { filename, messages, model } = req.body;
     const result = await saveChatToVault(filename, messages, model);
-    indexerService.incrementalIndex().catch(() => {});
+    getIndexerService().incrementalIndex().catch(() => {});
     res.json({ success: true, ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.listen(Number(PORT), '127.0.0.1', () => {
-  console.log(`[Pensieve API] Server running on http://127.0.0.1:${PORT}`);
-});
+async function start() {
+  await getAllVaults();
+  await initGitRepo();
+  if (process.env.PENSIEVE_STATIC_DIR) {
+    app.use(express.static(path.resolve(process.env.PENSIEVE_STATIC_DIR)));
+  }
+  app.get('/api/health', (_req, res) => { res.json({ app: 'pensieve', ready: true }); });
+  const server = app.listen(Number(PORT), '127.0.0.1', () => {
+    const address = server.address();
+    if (address && typeof address === 'object') process.send?.({ type: 'ready', port: address.port });
+    console.log('[Pensieve API] Server ready');
+    getIndexerService().incrementalIndex().catch(console.warn);
+  });
+}
+start().catch((err) => { console.error(err); process.exitCode = 1; });

@@ -2,28 +2,148 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.KnowledgeService = void 0;
 exports.getKnowledgeService = getKnowledgeService;
-const indexerService_1 = require("./indexerService");
 const gitService_1 = require("./gitService");
+/**
+ * KnowledgeService — Hybrid RAG retrieval with Reciprocal Rank Fusion.
+ *
+ * Three retrieval signals:
+ *   1. BM25-style keyword search (indexerService.searchWeighted)
+ *   2. Dense vector cosine similarity (embeddingService)
+ *   3. 2-hop WikiLink graph expansion from top keyword hits
+ *
+ * Results are fused using RRF: score(doc) = Σ 1/(k + rank_i)
+ */
+const indexerService_1 = require("./indexerService");
+const embeddingService_1 = require("./embeddingService");
+const gitService_2 = require("./gitService");
 const markdownParser_1 = require("./markdownParser");
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
+const DEFAULT_MODEL = process.env.JARVIS_MODEL || 'qwen2.5:latest';
+const RRF_K = 60; // Standard RRF constant
 class KnowledgeService {
     indexer;
     constructor(indexer) {
         this.indexer = indexer || (0, indexerService_1.getIndexerService)();
     }
-    async query(queryText) {
+    /**
+     * Hybrid RAG query with three-signal fusion.
+     * @param queryText - The user's natural language query
+     * @param model - Ollama model to use for answer generation (respects user selection)
+     */
+    async query(queryText, model) {
         const cleanQuery = queryText.trim();
-        const commitHash = await (0, gitService_1.getLatestCommitHash)();
-        const scoredDocs = await this.indexer.searchWeighted(cleanQuery, 6);
+        const commitHash = await (0, gitService_2.getLatestCommitHash)(this.indexer.getVaultPath());
+        const ollamaModel = model || DEFAULT_MODEL;
+        // === Signal 1: BM25-style keyword search ===
+        const keywordResults = await this.indexer.searchWeighted(cleanQuery, 15);
+        const keywordRanking = new Map();
+        keywordResults.forEach(({ document }, rank) => {
+            keywordRanking.set(document.id, rank + 1);
+        });
+        // === Signal 2: Dense vector cosine similarity ===
+        const vectorRanking = new Map();
+        const embedder = (0, embeddingService_1.getEmbeddingService)(this.indexer.getVaultPath());
+        try {
+            const queryVector = await embedder.embedText(cleanQuery);
+            if (queryVector) {
+                const cachedEmbeddings = embedder.getCachedEmbeddings();
+                if (cachedEmbeddings.length > 0) {
+                    const vectorResults = embedder.searchByVector(queryVector, cachedEmbeddings, 15);
+                    vectorResults.forEach((result, rank) => {
+                        // Use best chunk rank for each document
+                        if (!vectorRanking.has(result.documentId) || vectorRanking.get(result.documentId) > rank + 1) {
+                            vectorRanking.set(result.documentId, rank + 1);
+                        }
+                    });
+                }
+            }
+        }
+        catch {
+            // Vector search unavailable — degrade gracefully
+        }
+        // === Signal 3: 2-hop WikiLink graph expansion ===
+        const graphRanking = new Map();
         const allDocs = await this.indexer.getAllDocuments();
-        const relationships = [];
+        const allDocsMap = new Map(allDocs.map((d) => [d.id, d]));
+        // Seed: top 5 keyword hits
+        const seedDocIds = keywordResults.slice(0, 5).map((r) => r.document.id);
+        const visited = new Set(seedDocIds);
+        const graphExpanded = [];
+        // Hop 1: direct links from seed docs
+        for (const seedId of seedDocIds) {
+            const seedDoc = allDocsMap.get(seedId);
+            if (!seedDoc)
+                continue;
+            // Forward links
+            for (const link of seedDoc.links) {
+                if (!visited.has(link) && allDocsMap.has(link)) {
+                    visited.add(link);
+                    graphExpanded.push(link);
+                }
+            }
+            // Backlinks
+            for (const doc of allDocs) {
+                if (doc.links.includes(seedId) && !visited.has(doc.id)) {
+                    visited.add(doc.id);
+                    graphExpanded.push(doc.id);
+                }
+            }
+        }
+        // Hop 2: links from hop-1 docs
+        const hop1Docs = [...graphExpanded];
+        for (const hop1Id of hop1Docs) {
+            const hop1Doc = allDocsMap.get(hop1Id);
+            if (!hop1Doc)
+                continue;
+            for (const link of hop1Doc.links) {
+                if (!visited.has(link) && allDocsMap.has(link)) {
+                    visited.add(link);
+                    graphExpanded.push(link);
+                }
+            }
+        }
+        graphExpanded.forEach((docId, rank) => {
+            graphRanking.set(docId, rank + 1);
+        });
+        // === Reciprocal Rank Fusion ===
+        const allCandidateIds = new Set([
+            ...keywordRanking.keys(),
+            ...vectorRanking.keys(),
+            ...graphRanking.keys(),
+        ]);
+        const fusedScores = [];
+        for (const docId of allCandidateIds) {
+            let score = 0;
+            const signals = [];
+            if (keywordRanking.has(docId)) {
+                score += 1.0 / (RRF_K + keywordRanking.get(docId));
+                signals.push('keyword');
+            }
+            if (vectorRanking.has(docId)) {
+                score += 1.0 / (RRF_K + vectorRanking.get(docId));
+                signals.push('vector');
+            }
+            if (graphRanking.has(docId)) {
+                // Graph signal is weighted lower (0.5x) since it's expansion, not direct match
+                score += 0.5 / (RRF_K + graphRanking.get(docId));
+                signals.push('graph');
+            }
+            fusedScores.push({ documentId: docId, score, signals });
+        }
+        fusedScores.sort((a, b) => b.score - a.score);
+        const topResults = fusedScores.slice(0, 8);
+        // === Build sources and chunks ===
         const sources = [];
         const allChunks = [];
-        scoredDocs.forEach(({ document: doc, score }) => {
+        const relationships = [];
+        for (const result of topResults) {
+            const doc = allDocsMap.get(result.documentId);
+            if (!doc)
+                continue;
             const docChunks = (0, markdownParser_1.chunkDocument)(doc);
             allChunks.push(...docChunks);
             // Extract relevant snippet
-            const qTokens = cleanQuery.toLowerCase().split(/\s+/).filter(t => t.length > 2);
+            const qTokens = cleanQuery.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
             let snippet = doc.content.slice(0, 220);
             for (const t of qTokens) {
                 const idx = doc.content.toLowerCase().indexOf(t);
@@ -39,52 +159,48 @@ class KnowledgeService {
                 title: doc.title,
                 contentPreview: snippet.replace(/\n+/g, ' '),
                 commitHash: doc.commitHash || commitHash,
-                relevanceScore: Math.min(1.0, score / 20),
-                type: 'document',
+                relevanceScore: parseFloat((result.score * 100).toFixed(2)),
+                type: result.signals.includes('vector') ? 'embedding' : result.signals.includes('graph') ? 'graph' : 'document',
             });
             // Map relationships
             doc.links.forEach((link) => {
-                relationships.push({
-                    source: doc.id,
-                    target: link,
-                    relationship: 'links_to',
-                });
+                relationships.push({ source: doc.id, target: link, relationship: 'links_to' });
             });
-        });
-        // Backlinks & shared tags relationships
-        scoredDocs.forEach(({ document: doc }) => {
-            allDocs.forEach((other) => {
+        }
+        // Backlink relationships
+        for (const result of topResults) {
+            const doc = allDocsMap.get(result.documentId);
+            if (!doc)
+                continue;
+            for (const other of allDocs) {
                 if (other.id !== doc.id && other.links.includes(doc.id)) {
                     if (!relationships.some((r) => r.source === other.id && r.target === doc.id)) {
-                        relationships.push({
-                            source: other.id,
-                            target: doc.id,
-                            relationship: 'referenced_by',
-                        });
+                        relationships.push({ source: other.id, target: doc.id, relationship: 'referenced_by' });
                     }
                 }
-            });
-        });
-        // Generate Grounded Answer (Try Ollama if available, fallback to synthesis)
+            }
+        }
+        // === Generate grounded answer ===
         let answer = '';
-        let confidence = scoredDocs.length > 0 ? Math.min(0.98, 0.6 + scoredDocs[0].score * 0.04) : 0.2;
+        const signalSummary = vectorRanking.size > 0 ? 'keyword + vector + graph' : 'keyword + graph';
+        let confidence = topResults.length > 0 ? Math.min(0.98, 0.5 + topResults[0].score * 60) : 0.2;
         const sourceContext = sources
-            .map((s, idx) => `[Source ${idx + 1}: ${s.title} (Commit: ${s.commitHash.slice(0, 7)})]\n${s.contentPreview}`)
+            .map((s, idx) => `[Source ${idx + 1}: ${s.title} (Commit: ${s.commitHash.slice(0, 7)}, via ${s.type})]\\n${s.contentPreview}`)
             .join('\n\n');
         try {
             const ollamaRes = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    model: 'qwen2.5:latest',
+                    model: ollamaModel,
                     messages: [
                         {
                             role: 'system',
-                            content: `You are Jarvis, a Git-native knowledge assistant. Answer the user's question using ONLY the provided vault sources. Always cite sources as [[DocTitle]] or [Source N]. If unsure, acknowledge limitations.`,
+                            content: `You are Jarvis, a Git-native knowledge assistant. Answer using ONLY the provided vault sources. Cite sources as [[DocTitle]]. Retrieval used: ${signalSummary}.`,
                         },
                         {
                             role: 'user',
-                            content: `Context from Git Vault:\n${sourceContext}\n\nQuestion: ${cleanQuery}`,
+                            content: `Context from Git Vault (commit ${commitHash.slice(0, 7)}):\n${sourceContext}\n\nQuestion: ${cleanQuery}`,
                         },
                     ],
                     stream: false,
@@ -104,7 +220,7 @@ class KnowledgeService {
                 confidence = 0.1;
             }
             else {
-                answer = `Found ${sources.length} relevant document(s) in Git commit \`${commitHash.slice(0, 7)}\`:\n\n` +
+                answer = `Found ${sources.length} relevant document(s) via ${signalSummary} in Git commit \`${commitHash.slice(0, 7)}\`:\n\n` +
                     sources.map((s) => `• **${s.title}** (\`${s.documentId}\`): ${s.contentPreview}`).join('\n\n');
             }
         }
@@ -171,7 +287,7 @@ class KnowledgeService {
         }));
     }
     async getContext(topicOrQuery) {
-        const commitHash = await (0, gitService_1.getLatestCommitHash)();
+        const commitHash = await (0, gitService_2.getLatestCommitHash)(this.indexer.getVaultPath());
         const scored = await this.indexer.searchWeighted(topicOrQuery, 5);
         const docs = scored.map((s) => s.document);
         const chunks = [];
@@ -185,10 +301,12 @@ class KnowledgeService {
     }
 }
 exports.KnowledgeService = KnowledgeService;
-let knowledgeInstance = null;
-function getKnowledgeService() {
-    if (!knowledgeInstance) {
-        knowledgeInstance = new KnowledgeService();
+const instances = new Map();
+function getKnowledgeService(vaultPath = (0, gitService_1.getVaultPath)()) {
+    let instance = instances.get(vaultPath);
+    if (!instance) {
+        instance = new KnowledgeService((0, indexerService_1.getIndexerService)(vaultPath));
+        instances.set(vaultPath, instance);
     }
-    return knowledgeInstance;
+    return instance;
 }

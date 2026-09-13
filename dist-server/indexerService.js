@@ -7,8 +7,19 @@ exports.IndexerService = void 0;
 exports.getIndexerService = getIndexerService;
 const fs_extra_1 = __importDefault(require("fs-extra"));
 const path_1 = __importDefault(require("path"));
+const vaultStorage_1 = require("./vaultStorage");
 const gitService_1 = require("./gitService");
 const markdownParser_1 = require("./markdownParser");
+const embeddingService_1 = require("./embeddingService");
+async function parseDocumentFile(fullPath, commit) {
+    try {
+        return await (0, markdownParser_1.parseDocumentFile)((0, vaultStorage_1.safeVaultPath)(path_1.default.dirname(fullPath), path_1.default.basename(fullPath)), commit);
+    }
+    catch (err) {
+        console.warn('[IndexerService] Skipping unsafe file:', fullPath);
+        return null;
+    }
+}
 class IndexerService {
     vaultPath;
     indexPath;
@@ -16,10 +27,13 @@ class IndexerService {
     currentState = null;
     constructor(vaultPath) {
         this.vaultPath = vaultPath || (0, gitService_1.getVaultPath)();
-        this.indexPath = path_1.default.resolve(process.cwd(), '.pensieve', 'index_state.json');
+        this.indexPath = path_1.default.join((0, vaultStorage_1.vaultStateDir)(this.vaultPath), 'index_state.json');
     }
     setVaultPath(dir) {
         this.vaultPath = path_1.default.resolve(dir);
+        this.indexPath = path_1.default.join((0, vaultStorage_1.vaultStateDir)(this.vaultPath), 'index_state.json');
+        this.documents.clear();
+        this.currentState = null;
     }
     async getStoredIndexState() {
         if (this.currentState)
@@ -53,12 +67,14 @@ class IndexerService {
         this.documents.clear();
         for (const filename of files) {
             const fullPath = path_1.default.join(this.vaultPath, filename);
-            const doc = await (0, markdownParser_1.parseDocumentFile)(fullPath, commitHash);
+            const doc = await parseDocumentFile(fullPath, commitHash);
             if (doc) {
                 this.documents.set(doc.id, doc);
             }
         }
         const structure = this.buildStructures(Array.from(this.documents.values()));
+        // Compute real dense vector embeddings (non-blocking, graceful fallback)
+        await this.computeEmbeddings(Array.from(this.documents.values()), commitHash);
         const newState = {
             repositoryCommit: commitHash,
             indexedAt: new Date().toISOString(),
@@ -73,7 +89,7 @@ class IndexerService {
         console.log('[IndexerService] Running incremental index check...');
         const currentCommit = await (0, gitService_1.getLatestCommitHash)(this.vaultPath);
         const stored = await this.getStoredIndexState();
-        if (!stored || !stored.repositoryCommit || stored.repositoryCommit === 'initial') {
+        if (this.documents.size === 0 || !stored || !stored.repositoryCommit || stored.repositoryCommit === 'initial') {
             return this.fullIndex();
         }
         if (stored.repositoryCommit === currentCommit && this.documents.size > 0) {
@@ -85,7 +101,7 @@ class IndexerService {
             const files = (await fs_extra_1.default.readdir(this.vaultPath)).filter((f) => f.endsWith('.md'));
             for (const filename of files) {
                 const fullPath = path_1.default.join(this.vaultPath, filename);
-                const doc = await (0, markdownParser_1.parseDocumentFile)(fullPath, currentCommit);
+                const doc = await parseDocumentFile(fullPath, currentCommit);
                 if (doc)
                     this.documents.set(doc.id, doc);
             }
@@ -101,12 +117,19 @@ class IndexerService {
         const toUpdate = Array.from(new Set([...diff.added, ...diff.modified])).filter((f) => f.endsWith('.md'));
         for (const file of toUpdate) {
             const fullPath = path_1.default.isAbsolute(file) ? file : path_1.default.join(this.vaultPath, file);
-            const doc = await (0, markdownParser_1.parseDocumentFile)(fullPath, currentCommit);
+            const doc = await parseDocumentFile(fullPath, currentCommit);
             if (doc) {
                 this.documents.set(doc.id, doc);
             }
         }
         const structure = this.buildStructures(Array.from(this.documents.values()));
+        // Re-embed changed documents only
+        if (toUpdate.length > 0) {
+            const changedDocs = toUpdate
+                .map((f) => this.documents.get(path_1.default.basename(f)))
+                .filter(Boolean);
+            await this.computeEmbeddings(changedDocs, currentCommit);
+        }
         const newState = {
             repositoryCommit: currentCommit,
             indexedAt: new Date().toISOString(),
@@ -116,9 +139,33 @@ class IndexerService {
         await this.saveIndexState(newState);
         return newState;
     }
+    /**
+     * Compute real dense vector embeddings for document chunks via Ollama.
+     * Non-blocking: if Ollama is offline, this silently does nothing.
+     */
+    async computeEmbeddings(docs, commitHash) {
+        const embedder = (0, embeddingService_1.getEmbeddingService)(this.vaultPath);
+        try {
+            if (!(await embedder.isAvailable()))
+                return;
+            const chunks = [];
+            for (const doc of docs) {
+                const docChunks = (0, markdownParser_1.chunkDocument)(doc);
+                docChunks.forEach((c) => {
+                    chunks.push({ id: c.id, documentId: c.documentId, content: c.content });
+                });
+            }
+            if (chunks.length > 0) {
+                await embedder.embedChunks(chunks, commitHash);
+            }
+        }
+        catch (e) {
+            console.warn('[IndexerService] Embedding computation skipped (Ollama offline):', e);
+        }
+    }
     buildStructures(docs) {
         const termsMap = {};
-        const embeddingsList = [];
+        const termFrequencies = [];
         const nodes = [];
         const links = [];
         docs.forEach((doc) => {
@@ -136,7 +183,7 @@ class IndexerService {
                     termsMap[w].push(doc.id);
                 termFreq[w] = (termFreq[w] || 0) + 1;
             });
-            embeddingsList.push({
+            termFrequencies.push({
                 documentId: doc.id,
                 terms: termFreq,
             });
@@ -166,9 +213,12 @@ class IndexerService {
                 nodes,
                 links,
             },
-            embeddings: embeddingsList,
+            // Keep backward compat: the "embeddings" field now stores term frequencies
+            // Real dense vectors are managed by EmbeddingService separately
+            embeddings: termFrequencies,
         };
     }
+    getVaultPath() { return this.vaultPath; }
     async getAllDocuments() {
         if (this.documents.size === 0) {
             await this.incrementalIndex();
@@ -180,10 +230,10 @@ class IndexerService {
         if (this.documents.has(cleanId)) {
             return this.documents.get(cleanId);
         }
-        const fullPath = path_1.default.join(this.vaultPath, cleanId);
+        const fullPath = (0, vaultStorage_1.safeVaultPath)(this.vaultPath, cleanId);
         if (await fs_extra_1.default.pathExists(fullPath)) {
             const commit = await (0, gitService_1.getLatestCommitHash)(this.vaultPath);
-            const doc = await (0, markdownParser_1.parseDocumentFile)(fullPath, commit);
+            const doc = await parseDocumentFile(fullPath, commit);
             if (doc) {
                 this.documents.set(doc.id, doc);
                 return doc;
@@ -191,6 +241,9 @@ class IndexerService {
         }
         return null;
     }
+    /**
+     * BM25-style weighted keyword search (Signal 1 of hybrid retrieval).
+     */
     async searchWeighted(query, limit = 20) {
         const docs = await this.getAllDocuments();
         const cleanQ = query.trim().toLowerCase();
@@ -226,10 +279,12 @@ class IndexerService {
     }
 }
 exports.IndexerService = IndexerService;
-let indexerInstance = null;
-function getIndexerService() {
-    if (!indexerInstance) {
-        indexerInstance = new IndexerService();
+const instances = new Map();
+function getIndexerService(vaultPath = (0, gitService_1.getVaultPath)()) {
+    let instance = instances.get(vaultPath);
+    if (!instance) {
+        instance = new IndexerService(vaultPath);
+        instances.set(vaultPath, instance);
     }
-    return indexerInstance;
+    return instance;
 }

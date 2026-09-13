@@ -7,6 +7,8 @@ exports.ProposalService = void 0;
 exports.getProposalService = getProposalService;
 const fs_extra_1 = __importDefault(require("fs-extra"));
 const path_1 = __importDefault(require("path"));
+const node_crypto_1 = require("node:crypto");
+const vaultStorage_1 = require("./vaultStorage");
 const gitService_1 = require("./gitService");
 const indexerService_1 = require("./indexerService");
 function computeDiffText(original, proposed, filename) {
@@ -43,7 +45,7 @@ class ProposalService {
     proposals = new Map();
     constructor(vaultPath) {
         this.vaultPath = vaultPath || (0, gitService_1.getVaultPath)();
-        this.storagePath = path_1.default.resolve(process.cwd(), '.pensieve', 'proposals.json');
+        this.storagePath = path_1.default.join((0, vaultStorage_1.vaultStateDir)(this.vaultPath), 'proposals.json');
     }
     async load() {
         try {
@@ -54,16 +56,18 @@ class ProposalService {
             }
         }
         catch (e) {
-            console.warn('[ProposalService] Error loading proposals:', e);
+            throw e;
         }
     }
     async save() {
+        await fs_extra_1.default.mkdirp(path_1.default.dirname(this.storagePath));
+        const temporary = this.storagePath + '.' + (0, node_crypto_1.randomUUID)() + '.tmp';
         try {
-            await fs_extra_1.default.mkdirp(path_1.default.dirname(this.storagePath));
-            await fs_extra_1.default.writeJson(this.storagePath, Array.from(this.proposals.values()), { spaces: 2 });
+            await fs_extra_1.default.writeJson(temporary, Array.from(this.proposals.values()), { spaces: 2 });
+            await fs_extra_1.default.rename(temporary, this.storagePath);
         }
-        catch (e) {
-            console.warn('[ProposalService] Error saving proposals:', e);
+        finally {
+            await fs_extra_1.default.remove(temporary);
         }
     }
     async listProposals(statusFilter) {
@@ -79,38 +83,42 @@ class ProposalService {
         return this.proposals.get(id) || null;
     }
     async createProposal(payload) {
-        await this.load();
-        const cleanFilename = payload.targetFilename.endsWith('.md') ? payload.targetFilename : `${payload.targetFilename}.md`;
-        const fullPath = path_1.default.join(this.vaultPath, cleanFilename);
-        let originalContent = '';
-        if (await fs_extra_1.default.pathExists(fullPath)) {
-            originalContent = await fs_extra_1.default.readFile(fullPath, 'utf-8');
-        }
-        const diffText = computeDiffText(originalContent, payload.proposedContent, cleanFilename);
-        const id = `prop-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
-        const proposal = {
-            id,
-            title: payload.title,
-            reason: payload.reason,
-            actionType: payload.actionType,
-            status: 'pending',
-            createdAt: new Date().toISOString(),
-            targetPath: cleanFilename,
-            diff: {
-                path: cleanFilename,
-                originalContent,
-                proposedContent: payload.proposedContent,
-                diffText,
-            },
-            commitMessage: payload.commitMessage || `Jarvis: ${payload.title}`,
-        };
-        this.proposals.set(id, proposal);
-        await this.save();
-        return proposal;
+        return (0, vaultStorage_1.withVaultWrite)(this.vaultPath, async () => {
+            await this.load();
+            const cleanFilename = payload.targetFilename.endsWith('.md') ? payload.targetFilename : `${payload.targetFilename}.md`;
+            const fullPath = (0, vaultStorage_1.safeVaultPath)(this.vaultPath, cleanFilename);
+            let originalContent = '';
+            if (await fs_extra_1.default.pathExists(fullPath)) {
+                originalContent = await fs_extra_1.default.readFile(fullPath, 'utf-8');
+            }
+            const diffText = computeDiffText(originalContent, payload.proposedContent, cleanFilename);
+            const id = 'prop-' + (0, node_crypto_1.randomUUID)();
+            const proposal = {
+                id,
+                title: payload.title,
+                reason: payload.reason,
+                actionType: payload.actionType,
+                status: 'pending',
+                createdAt: new Date().toISOString(),
+                targetPath: cleanFilename,
+                originalExists: await fs_extra_1.default.pathExists(fullPath),
+                originalHash: (0, node_crypto_1.createHash)('sha256').update(originalContent).digest('hex'),
+                diff: {
+                    path: cleanFilename,
+                    originalContent,
+                    proposedContent: payload.proposedContent,
+                    diffText,
+                },
+                commitMessage: payload.commitMessage || `Jarvis: ${payload.title}`,
+            };
+            this.proposals.set(id, proposal);
+            await this.save();
+            return proposal;
+        });
     }
     async generateProposalFromContradiction(contradiction) {
         const targetFilename = contradiction.documentA.id;
-        const fullPath = path_1.default.join(this.vaultPath, targetFilename);
+        const fullPath = (0, vaultStorage_1.safeVaultPath)(this.vaultPath, targetFilename);
         let originalContent = '';
         if (await fs_extra_1.default.pathExists(fullPath)) {
             originalContent = await fs_extra_1.default.readFile(fullPath, 'utf-8');
@@ -128,8 +136,8 @@ class ProposalService {
     }
     async generateProposalFromConnection(sourceDoc, targetDoc) {
         const cleanSource = sourceDoc.endsWith('.md') ? sourceDoc : `${sourceDoc}.md`;
-        const cleanTarget = targetDoc.endsWith('.md') ? targetDoc : `${targetDoc}.md`;
-        const fullPath = path_1.default.join(this.vaultPath, cleanSource);
+        const cleanTarget = path_1.default.basename((0, vaultStorage_1.safeVaultPath)(this.vaultPath, targetDoc));
+        const fullPath = (0, vaultStorage_1.safeVaultPath)(this.vaultPath, cleanSource);
         let originalContent = '';
         if (await fs_extra_1.default.pathExists(fullPath)) {
             originalContent = await fs_extra_1.default.readFile(fullPath, 'utf-8');
@@ -148,64 +156,92 @@ class ProposalService {
         });
     }
     async acceptProposal(proposalId) {
-        await this.load();
-        const proposal = this.proposals.get(proposalId);
-        if (!proposal) {
-            throw new Error(`Proposal '${proposalId}' not found`);
-        }
-        if (proposal.status !== 'pending') {
-            throw new Error(`Proposal '${proposalId}' is already ${proposal.status}`);
-        }
-        const fullPath = path_1.default.join(this.vaultPath, proposal.targetPath);
-        await fs_extra_1.default.mkdirp(path_1.default.dirname(fullPath));
-        await fs_extra_1.default.writeFile(fullPath, proposal.diff.proposedContent, 'utf-8');
-        // Create Git commit for this controlled action
-        const commitResult = await (0, gitService_1.gitAutoCommit)(proposal.targetPath, `Jarvis Controlled Action: ${proposal.title}`, this.vaultPath);
-        const commitHash = commitResult.commitHash || (await (0, gitService_1.getLatestCommitHash)(this.vaultPath));
-        proposal.status = 'accepted';
-        proposal.auditTrail = {
-            reviewedAt: new Date().toISOString(),
-            commitHash,
-            decision: 'accepted',
-        };
-        this.proposals.set(proposalId, proposal);
-        await this.save();
-        // Trigger incremental indexing to sync state immediately
-        const indexer = (0, indexerService_1.getIndexerService)();
-        await indexer.incrementalIndex().catch((err) => console.warn('[ProposalService] Index sync warning:', err));
-        return {
-            success: true,
-            proposal,
-            commitHash,
-        };
+        return (0, vaultStorage_1.withVaultWrite)(this.vaultPath, async () => {
+            await this.load();
+            const proposal = this.proposals.get(proposalId);
+            if (!proposal) {
+                throw new Error(`Proposal '${proposalId}' not found`);
+            }
+            if (proposal.status !== 'pending') {
+                throw new Error(`Proposal '${proposalId}' is already ${proposal.status}`);
+            }
+            const fullPath = (0, vaultStorage_1.safeVaultPath)(this.vaultPath, proposal.targetPath);
+            const exists = await fs_extra_1.default.pathExists(fullPath);
+            const current = exists ? await fs_extra_1.default.readFile(fullPath, 'utf8') : '';
+            const hash = (0, node_crypto_1.createHash)('sha256').update(current).digest('hex');
+            if (proposal.originalExists === undefined || proposal.originalHash === undefined ||
+                exists !== proposal.originalExists || hash !== proposal.originalHash) {
+                throw new Error('Proposal is stale. Regenerate it against the current document.');
+            }
+            await (0, vaultStorage_1.writeVaultFile)(this.vaultPath, proposal.targetPath, proposal.diff.proposedContent, !exists);
+            // Create Git commit for this controlled action
+            const commitResult = await (0, gitService_1.gitAutoCommit)(proposal.targetPath, `Jarvis Controlled Action: ${proposal.title}`, this.vaultPath);
+            if (!commitResult.success || !commitResult.commitHash) {
+                // Restore the reviewed input if nobody edited the file while Git was running.
+                if (await fs_extra_1.default.readFile(fullPath, 'utf8') === proposal.diff.proposedContent) {
+                    if (exists)
+                        await (0, vaultStorage_1.writeVaultFile)(this.vaultPath, proposal.targetPath, current);
+                    else
+                        await fs_extra_1.default.remove(fullPath);
+                    // Remove the failed proposal version from the staging area as well.
+                    const git = (0, gitService_1.getGit)(this.vaultPath);
+                    if (exists)
+                        await git.add(['--', proposal.targetPath]);
+                    else
+                        await git.raw(['rm', '--cached', '--ignore-unmatch', '--', proposal.targetPath]);
+                }
+                throw new Error('Proposal commit failed: ' + (commitResult.error || 'No commit created'));
+            }
+            const commitHash = commitResult.commitHash;
+            proposal.status = 'accepted';
+            proposal.auditTrail = {
+                reviewedAt: new Date().toISOString(),
+                commitHash,
+                decision: 'accepted',
+            };
+            this.proposals.set(proposalId, proposal);
+            await this.save();
+            // Trigger incremental indexing to sync state immediately
+            const indexer = (0, indexerService_1.getIndexerService)(this.vaultPath);
+            await indexer.incrementalIndex().catch((err) => console.warn('[ProposalService] Index sync warning:', err));
+            return {
+                success: true,
+                proposal,
+                commitHash,
+            };
+        });
     }
     async rejectProposal(proposalId, reason) {
-        await this.load();
-        const proposal = this.proposals.get(proposalId);
-        if (!proposal) {
-            throw new Error(`Proposal '${proposalId}' not found`);
-        }
-        proposal.status = 'rejected';
-        proposal.auditTrail = {
-            reviewedAt: new Date().toISOString(),
-            decision: 'rejected',
-        };
-        if (reason) {
-            proposal.reason += ` (Rejection reason: ${reason})`;
-        }
-        this.proposals.set(proposalId, proposal);
-        await this.save();
-        return {
-            success: true,
-            proposal,
-        };
+        return (0, vaultStorage_1.withVaultWrite)(this.vaultPath, async () => {
+            await this.load();
+            const proposal = this.proposals.get(proposalId);
+            if (!proposal) {
+                throw new Error(`Proposal '${proposalId}' not found`);
+            }
+            proposal.status = 'rejected';
+            proposal.auditTrail = {
+                reviewedAt: new Date().toISOString(),
+                decision: 'rejected',
+            };
+            if (reason) {
+                proposal.reason += ` (Rejection reason: ${reason})`;
+            }
+            this.proposals.set(proposalId, proposal);
+            await this.save();
+            return {
+                success: true,
+                proposal,
+            };
+        });
     }
 }
 exports.ProposalService = ProposalService;
-let proposalInstance = null;
-function getProposalService() {
-    if (!proposalInstance) {
-        proposalInstance = new ProposalService();
+const instances = new Map();
+function getProposalService(vaultPath = (0, gitService_1.getVaultPath)()) {
+    let instance = instances.get(vaultPath);
+    if (!instance) {
+        instance = new ProposalService(vaultPath);
+        instances.set(vaultPath, instance);
     }
-    return proposalInstance;
+    return instance;
 }

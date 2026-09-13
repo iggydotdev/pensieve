@@ -65,6 +65,22 @@ export async function saveNote(
   return res.json();
 }
 
+export async function createNote(filename: string, payload: Parameters<typeof saveNote>[1]) {
+  const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || 'Failed to create note');
+  return res.json();
+}
+
+export async function updateTaskStatusApi(filename: string, status: string) {
+  const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}/status`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || 'Failed to update task');
+  return res.json();
+}
+
 export async function deleteNote(filename: string) {
   const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`, {
     method: 'DELETE',
@@ -337,7 +353,7 @@ export async function acceptJarvisProposal(id: string): Promise<{ success: boole
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   });
-  if (!res.ok) throw new Error(`Failed to accept proposal ${id}`);
+  if (!res.ok) throw new Error((await res.json()).error || `Failed to accept proposal ${id}`);
   return res.json();
 }
 
