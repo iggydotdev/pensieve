@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NoteMetadata } from '../types';
-import { FileText, CheckSquare, Tag, Trash2, Calendar, MessageSquare, Shapes } from 'lucide-react';
+import { FileText, CheckSquare, Tag, Trash2, Calendar, MessageSquare, Shapes, Search } from 'lucide-react';
 
 interface VaultExplorerProps {
   notes: NoteMetadata[];
@@ -8,6 +8,7 @@ interface VaultExplorerProps {
   onSelectNote: (filename: string) => void;
   onDeleteNote: (filename: string) => void;
   searchTerm: string;
+  setSearchTerm: (term: string) => void;
 }
 
 export const VaultExplorer: React.FC<VaultExplorerProps> = ({
@@ -16,6 +17,7 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
   onSelectNote,
   onDeleteNote,
   searchTerm,
+  setSearchTerm,
 }) => {
   const [filterType, setFilterType] = useState<'all' | 'note' | 'task' | 'chat' | 'diagram'>('all');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -44,6 +46,16 @@ export const VaultExplorer: React.FC<VaultExplorerProps> = ({
     <div className="w-80 border-r border-slate-800 bg-slate-900/40 flex flex-col h-full shrink-0">
       {/* Category Tabs */}
       <div className="p-3 border-b border-slate-800 space-y-2">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Filter vault files…"
+            className="w-full pl-8 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-purple-500"
+          />
+        </div>
         <div className="flex bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px] font-medium">
           <button
             onClick={() => setFilterType('all')}

@@ -16,6 +16,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useDictation } from '../hooks/useDictation';
+import { useJarvis } from '../jarvis/JarvisContext';
+import { ProposalCard } from '../jarvis/ProposalCard';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -30,6 +32,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onSave,
   onNavigateToNote,
 }) => {
+  const { pendingFor, acceptProposal, rejectProposal } = useJarvis();
+  const pendingPatches = pendingFor(note.filename);
   const [title, setTitle] = useState(note.title);
   const [type, setType] = useState<VaultItemType>(note.type);
   const [status, setStatus] = useState(note.status);
@@ -281,6 +285,24 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </button>
         </div>
       </div>
+
+      {pendingPatches.length > 0 && (
+        <div className="px-4 py-3 border-b border-amber-500/30 bg-amber-950/20 space-y-2">
+          <div className="text-[11px] font-semibold text-amber-200">
+            Jarvis has {pendingPatches.length} patch{pendingPatches.length === 1 ? '' : 'es'} for this note
+          </div>
+          {pendingPatches.map((proposal) => (
+            <ProposalCard
+              key={proposal.id}
+              proposal={proposal}
+              showDiffDefault
+              onAccept={acceptProposal}
+              onReject={rejectProposal}
+              onOpenTarget={onNavigateToNote}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Dictation Live Transcript Banner */}
       {(isListening || interimTranscript || dictationError) && (

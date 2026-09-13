@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import { getVaultPath, getLatestCommitHash, getChangedFilesBetweenCommits } from './gitService';
 import { parseDocumentFile, chunkDocument } from './markdownParser';
+import { getEmbeddingService } from './embeddingService';
 import { Document, IndexState, IndexStructures, GraphNode, GraphLink } from './types';
 
 export class IndexerService {
@@ -60,6 +61,9 @@ export class IndexerService {
 
     const structure = this.buildStructures(Array.from(this.documents.values()));
 
+    // Compute real dense vector embeddings (non-blocking, graceful fallback)
+    await this.computeEmbeddings(Array.from(this.documents.values()), commitHash);
+
     const newState: IndexState = {
       repositoryCommit: commitHash,
       indexedAt: new Date().toISOString(),
@@ -117,6 +121,14 @@ export class IndexerService {
 
     const structure = this.buildStructures(Array.from(this.documents.values()));
 
+    // Re-embed changed documents only
+    if (toUpdate.length > 0) {
+      const changedDocs = toUpdate
+        .map((f) => this.documents.get(path.basename(f)))
+        .filter(Boolean) as Document[];
+      await this.computeEmbeddings(changedDocs, currentCommit);
+    }
+
     const newState: IndexState = {
       repositoryCommit: currentCommit,
       indexedAt: new Date().toISOString(),
@@ -128,9 +140,34 @@ export class IndexerService {
     return newState;
   }
 
+  /**
+   * Compute real dense vector embeddings for document chunks via Ollama.
+   * Non-blocking: if Ollama is offline, this silently does nothing.
+   */
+  private async computeEmbeddings(docs: Document[], commitHash: string): Promise<void> {
+    const embedder = getEmbeddingService();
+    try {
+      if (!(await embedder.isAvailable())) return;
+
+      const chunks: Array<{ id: string; documentId: string; content: string }> = [];
+      for (const doc of docs) {
+        const docChunks = chunkDocument(doc);
+        docChunks.forEach((c) => {
+          chunks.push({ id: c.id, documentId: c.documentId, content: c.content });
+        });
+      }
+
+      if (chunks.length > 0) {
+        await embedder.embedChunks(chunks, commitHash);
+      }
+    } catch (e) {
+      console.warn('[IndexerService] Embedding computation skipped (Ollama offline):', e);
+    }
+  }
+
   private buildStructures(docs: Document[]): IndexStructures {
     const termsMap: Record<string, string[]> = {};
-    const embeddingsList: Array<{ documentId: string; terms: Record<string, number> }> = [];
+    const termFrequencies: Array<{ documentId: string; terms: Record<string, number> }> = [];
     const nodes: GraphNode[] = [];
     const links: GraphLink[] = [];
 
@@ -149,7 +186,7 @@ export class IndexerService {
         termFreq[w] = (termFreq[w] || 0) + 1;
       });
 
-      embeddingsList.push({
+      termFrequencies.push({
         documentId: doc.id,
         terms: termFreq,
       });
@@ -182,7 +219,9 @@ export class IndexerService {
         nodes,
         links,
       },
-      embeddings: embeddingsList,
+      // Keep backward compat: the "embeddings" field now stores term frequencies
+      // Real dense vectors are managed by EmbeddingService separately
+      embeddings: termFrequencies,
     };
   }
 
@@ -210,6 +249,9 @@ export class IndexerService {
     return null;
   }
 
+  /**
+   * BM25-style weighted keyword search (Signal 1 of hybrid retrieval).
+   */
   public async searchWeighted(query: string, limit = 20): Promise<Array<{ document: Document; score: number }>> {
     const docs = await this.getAllDocuments();
     const cleanQ = query.trim().toLowerCase();

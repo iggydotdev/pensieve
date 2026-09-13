@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Brain, GitCommit, GitBranch, RefreshCw, Plus, Search, ShieldCheck, Sparkles, Folder, ChevronDown, Check, Globe, RefreshCcw } from 'lucide-react';
+import { Brain, GitCommit, GitBranch, RefreshCw, Plus, ShieldCheck, Folder, ChevronDown, Check, Globe, RefreshCcw } from 'lucide-react';
 import { createCheckpoint, setGitRemoteApi } from '../api';
 import { VaultsListResponse } from '../types';
+import { JarvisHud } from '../jarvis/JarvisHud';
 
 interface HeaderProps {
   gitStatus: any;
@@ -11,9 +12,6 @@ interface HeaderProps {
   onSyncGitRemote?: () => Promise<void>;
   onRefresh: () => void;
   onQuickCreate: (type: 'note' | 'task' | 'diagram') => void;
-  onToggleAgentDrawer: () => void;
-  searchTerm: string;
-  setSearchTerm: (term: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -24,9 +22,6 @@ export const Header: React.FC<HeaderProps> = ({
   onSyncGitRemote,
   onRefresh,
   onQuickCreate,
-  onToggleAgentDrawer,
-  searchTerm,
-  setSearchTerm,
 }) => {
   const [isCheckpointing, setIsCheckpointing] = useState(false);
   const [checkpointMsg, setCheckpointMsg] = useState('');
@@ -208,17 +203,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Global Search Bar */}
-      <div className="flex-1 max-w-md mx-8 relative">
-        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search notes, tasks, whiteboards, tags..."
-          className="w-full pl-9 pr-4 py-1.5 bg-slate-950/60 border border-slate-800 rounded-lg text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all"
-        />
-      </div>
+      <JarvisHud />
 
       {/* Controls & Git Sync */}
       <div className="flex items-center space-x-3">
@@ -281,16 +266,6 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <Plus className="w-3.5 h-3.5 text-violet-400" />
           Board
-        </button>
-
-        {/* AI Assistant Drawer Trigger */}
-        <button
-          onClick={onToggleAgentDrawer}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-950/40 hover:bg-purple-900/60 text-purple-300 rounded-lg text-xs font-medium border border-purple-500/30 transition-colors shadow-sm"
-          title="Toggle Slide-out AI Assistant Drawer"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-          AI Assistant
         </button>
 
         {/* Manual Git Checkpoint Button */}

@@ -8,11 +8,12 @@ import {
   parsePensieveActions,
   stripPensieveActionFences,
   slugifyFilename,
+  resolveProposalTarget,
 } from './agentActions';
 import { getKnowledgeService } from './knowledgeService';
 import { getJarvisService } from './jarvisService';
 import { getProposalService } from './proposalService';
-import { ChatMessage, MemoryIndex, MemoryIndexStats, KnowledgeSource, JarvisProposal, ContradictionResult } from './types';
+import { ChatMessage, MemoryIndex, MemoryIndexStats, KnowledgeSource, JarvisProposal, ContradictionResult, JarvisStageContext } from './types';
 
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const MEMORY_INDEX_PATH = path.resolve(process.cwd(), '.pensieve', 'memory_index.json');
@@ -146,6 +147,7 @@ export async function sendOllamaChatMessage(payload: {
   messages: ChatMessage[];
   systemPersona?: string;
   sessionFilename?: string;
+  context?: JarvisStageContext;
 }) {
   let memoryIndex = await getStoredMemoryIndex();
   if (!memoryIndex) {
@@ -196,9 +198,14 @@ export async function sendOllamaChatMessage(payload: {
     ? `\n[ATTENTION: Detected Potential Contradiction in Vault]\n${relevantContradictions.map(c => `• ${c.topic}: ${c.conflictReason} (Between [[${c.documentA.title}]] and [[${c.documentB.title}]])`).join('\n')}\n`
     : '';
 
+  const stageLine = payload.context?.filename
+    ? `- The user is currently viewing [[${payload.context.filename}]]${payload.context.title ? ` ("${payload.context.title}")` : ''} in the ${payload.context.view || 'vault'} view. Prefer this file when proposing changes unless they name another.`
+    : '- No specific document is open.';
+
   const memoryContext = `
 [JARVIS GIT-NATIVE KNOWLEDGE CONTEXT — Commit: ${commitHash.slice(0, 7)}]
 - Vault Notes: ${memoryIndex.stats.totalNotes} | Tasks: ${memoryIndex.stats.totalTasks} (Active: ${memoryIndex.stats.activeTasks}) | Whiteboards: ${memoryIndex.stats.totalDiagrams ?? 0}
+${stageLine}
 
 - Traceable Retrieved Sources:
 ${sourceCitations || 'No matching direct source documents.'}
@@ -252,12 +259,14 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
           content: `# Task: ${action.title}\n\nCreated by Jarvis from structured action block.`,
         });
         created.push(taskFilename);
-      } else if (action.action === 'propose_change' && action.targetFilename && action.proposedContent) {
+      } else if (action.action === 'propose_change' && action.proposedContent) {
+        const targetFilename = resolveProposalTarget(action, payload.context?.filename);
+        if (!targetFilename) continue;
         const prop = await proposalService.createProposal({
-          title: action.title || `Update ${action.targetFilename}`,
+          title: action.title || `Update ${targetFilename}`,
           reason: action.reason || 'Jarvis proposed modification',
           actionType: 'modify_document',
-          targetFilename: action.targetFilename,
+          targetFilename,
           proposedContent: action.proposedContent,
         });
         generatedProposals.push(prop);

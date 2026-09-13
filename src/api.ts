@@ -20,6 +20,7 @@ import {
   DocumentChunk,
   JarvisProposal,
   ProposalStatus,
+  JarvisStageContext,
 } from './types';
 
 const API_BASE = '/api';
@@ -378,7 +379,8 @@ export async function sendAgentChatMessage(payload: {
   messages: ChatMessage[];
   systemPersona?: string;
   sessionFilename?: string;
-}): Promise<{ success: boolean; message?: ChatMessage; sessionFilename?: string; error?: string }> {
+  context?: JarvisStageContext;
+}): Promise<{ success: boolean; message?: ChatMessage; sessionFilename?: string; error?: string; proposals?: JarvisProposal[] }> {
   const res = await fetch(`${API_BASE}/agent/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

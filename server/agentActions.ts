@@ -9,7 +9,7 @@ export interface ProposeChangeAction {
   action: 'propose_change';
   title?: string;
   reason?: string;
-  targetFilename: string;
+  targetFilename?: string;
   proposedContent: string;
 }
 
@@ -64,12 +64,12 @@ export function parsePensieveActions(text: string): PensieveAction[] {
           priority: normalizePriority(parsed.priority),
         });
       } else if (parsed.action === 'propose_change') {
-        if (parsed.targetFilename && parsed.proposedContent) {
+        if (parsed.proposedContent) {
           actions.push({
             action: 'propose_change',
             title: parsed.title,
             reason: parsed.reason,
-            targetFilename: String(parsed.targetFilename),
+            targetFilename: parsed.targetFilename ? String(parsed.targetFilename) : undefined,
             proposedContent: String(parsed.proposedContent),
           });
         }
@@ -83,6 +83,12 @@ export function parsePensieveActions(text: string): PensieveAction[] {
 
 export function stripPensieveActionFences(text: string): string {
   return text.replace(new RegExp(ACTION_FENCE.source, ACTION_FENCE.flags), '').trim();
+}
+
+export function resolveProposalTarget(action: ProposeChangeAction, contextFilename?: string): string | null {
+  const raw = (action.targetFilename || contextFilename || '').trim();
+  if (!raw) return null;
+  return raw.endsWith('.md') ? raw : `${raw}.md`;
 }
 
 export function slugifyFilename(title: string): string {

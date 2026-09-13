@@ -23,10 +23,10 @@ import { NoteEditor } from './components/NoteEditor';
 import { KanbanBoard } from './components/KanbanBoard';
 import { GraphView } from './components/GraphView';
 import { GitAudit } from './components/GitAudit';
-import { AgentDrawer } from './components/AgentDrawer';
-import { AgentChatView } from './components/AgentChatView';
 import { DiagramEditor } from './components/DiagramEditor';
-import { JarvisView } from './components/JarvisView';
+import { JarvisProvider } from './jarvis/JarvisProvider';
+import { JarvisOverlay } from './jarvis/JarvisOverlay';
+import { useJarvis } from './jarvis/JarvisContext';
 
 export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<ViewMode>('vault');
@@ -43,18 +43,13 @@ export const App: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  // Agent & Ollama state
-  const [isAgentDrawerOpen, setIsAgentDrawerOpen] = useState(false);
   const [ollamaStatus, setOllamaStatus] = useState<{ available: boolean; error?: string; models: OllamaModel[] }>({
     available: false,
     models: [],
   });
   const [memoryIndex, setMemoryIndex] = useState<MemoryIndex | null>(null);
-
-  // Multi-Vault State
   const [vaultsData, setVaultsData] = useState<VaultsListResponse | null>(null);
 
-  // Load vault list, graph, git status, and Ollama agent status
   const loadVaultData = useCallback(async () => {
     try {
       const [vaultList, graph, status, log, ollama, memIndex, vaultsList] = await Promise.all([
@@ -89,7 +84,6 @@ export const App: React.FC = () => {
     loadVaultData();
   }, []);
 
-  // Debounced Full-Text Search Effect
   useEffect(() => {
     if (!searchTerm.trim()) {
       fetchVault().then((vaultList) => setNotes(vaultList)).catch(() => {});
@@ -107,7 +101,6 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  // Fetch full details of active note when selection changes
   useEffect(() => {
     if (!activeFilename) return;
 
@@ -151,7 +144,6 @@ export const App: React.FC = () => {
     await loadVaultData();
   };
 
-  // When opening the whiteboard view, land on a board if the current file isn't one
   useEffect(() => {
     if (activeView !== 'whiteboard') return;
     const currentIsDiagram = notes.some((n) => n.filename === activeFilename && n.type === 'diagram');
@@ -254,7 +246,6 @@ export const App: React.FC = () => {
 
   const noteCount = notes.filter((n) => n.type === 'note').length;
   const taskCount = notes.filter((n) => n.type === 'task').length;
-  const chatCount = notes.filter((n) => n.type === 'chat').length;
   const diagramCount = notes.filter((n) => n.type === 'diagram').length;
 
   if (isLoading) {
@@ -267,130 +258,215 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100 relative">
-      {/* Top Header */}
-      <Header
+    <JarvisProvider
+      activeFilename={activeFilename}
+      activeView={activeView}
+      activeNote={activeNote}
+      chatNotes={notes.filter((n) => n.type === 'chat')}
+      ollamaStatus={ollamaStatus}
+      memoryIndex={memoryIndex}
+      onRefreshVault={loadVaultData}
+      onNavigateToNote={handleSelectNote}
+    >
+      <PensieveShell
+        activeView={activeView}
+        setActiveView={setActiveView}
+        notes={notes}
+        activeFilename={activeFilename}
+        activeNote={activeNote}
+        graphData={graphData}
         gitStatus={gitStatus}
+        gitCommits={gitCommits}
+        searchTerm={searchTerm}
+        setSearchTerm={setSearchTerm}
         vaultsData={vaultsData}
+        noteCount={noteCount}
+        taskCount={taskCount}
+        diagramCount={diagramCount}
         onSwitchVault={handleSwitchVault}
         onCreateVault={handleCreateVault}
         onSyncGitRemote={handleSyncGitRemote}
         onRefresh={loadVaultData}
         onQuickCreate={handleQuickCreate}
-        onToggleAgentDrawer={() => setIsAgentDrawerOpen(!isAgentDrawerOpen)}
-        searchTerm={searchTerm}
-        setSearchTerm={setSearchTerm}
+        onSelectNote={handleSelectNote}
+        onSelectDiagram={handleSelectDiagram}
+        onSaveNote={handleSaveNote}
+        onDeleteNote={handleDeleteNote}
+        onSaveDiagram={handleSaveDiagram}
+        onUpdateTaskStatus={handleUpdateTaskStatus}
+      />
+    </JarvisProvider>
+  );
+};
+
+interface PensieveShellProps {
+  activeView: ViewMode;
+  setActiveView: (view: ViewMode) => void;
+  notes: NoteMetadata[];
+  activeFilename: string | null;
+  activeNote: NoteFile | null;
+  graphData: { nodes: GraphNode[]; links: GraphLink[] };
+  gitStatus: GitStatus | null;
+  gitCommits: GitCommit[];
+  searchTerm: string;
+  setSearchTerm: (term: string) => void;
+  vaultsData: VaultsListResponse | null;
+  noteCount: number;
+  taskCount: number;
+  diagramCount: number;
+  onSwitchVault: (vaultId: string) => Promise<void>;
+  onCreateVault: (name: string, customPath?: string, remoteUrl?: string) => Promise<void>;
+  onSyncGitRemote: () => Promise<void>;
+  onRefresh: () => void;
+  onQuickCreate: (type: VaultItemType) => Promise<void>;
+  onSelectNote: (filename: string) => void;
+  onSelectDiagram: (filename: string) => void;
+  onSaveNote: (filename: string, payload: any) => Promise<void>;
+  onDeleteNote: (filename: string) => Promise<void>;
+  onSaveDiagram: (
+    filename: string,
+    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string }
+  ) => Promise<void>;
+  onUpdateTaskStatus: (filename: string, newStatus: string) => Promise<void>;
+}
+
+const PensieveShell: React.FC<PensieveShellProps> = ({
+  activeView,
+  setActiveView,
+  notes,
+  activeFilename,
+  activeNote,
+  graphData,
+  gitStatus,
+  gitCommits,
+  searchTerm,
+  setSearchTerm,
+  vaultsData,
+  noteCount,
+  taskCount,
+  diagramCount,
+  onSwitchVault,
+  onCreateVault,
+  onSyncGitRemote,
+  onRefresh,
+  onQuickCreate,
+  onSelectNote,
+  onSelectDiagram,
+  onSaveNote,
+  onDeleteNote,
+  onSaveDiagram,
+  onUpdateTaskStatus,
+}) => {
+  const { loadSession } = useJarvis();
+
+  const handleSelectNote = (filename: string) => {
+    const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
+    const meta = notes.find((n) => n.filename === clean);
+    if (meta?.type === 'chat') {
+      loadSession(clean);
+      return;
+    }
+    onSelectNote(clean);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100 relative">
+      <Header
+        gitStatus={gitStatus}
+        vaultsData={vaultsData}
+        onSwitchVault={onSwitchVault}
+        onCreateVault={onCreateVault}
+        onSyncGitRemote={onSyncGitRemote}
+        onRefresh={onRefresh}
+        onQuickCreate={onQuickCreate}
       />
 
-      {/* Main Content Area */}
       <div className="flex-1 flex overflow-hidden relative">
-        {/* Left Sidebar Navigation */}
         <Sidebar
           activeView={activeView}
           setActiveView={setActiveView}
           noteCount={noteCount}
           taskCount={taskCount}
-          chatCount={chatCount}
           diagramCount={diagramCount}
         />
 
-        {/* View Router */}
-        {activeView === 'vault' && (
-          <div className="flex-1 flex h-full overflow-hidden">
-            <VaultExplorer
-              notes={notes}
-              activeFilename={activeFilename}
-              onSelectNote={handleSelectNote}
-              onDeleteNote={handleDeleteNote}
-              searchTerm={searchTerm}
-            />
-            {activeNote?.type === 'diagram' ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-slate-500 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-violet-400">
-                  <span className="text-lg">🖼</span>
-                </div>
-                <p className="text-sm text-slate-300 font-medium">{activeNote.title}</p>
-                <p className="text-xs text-slate-500">This vault file is a tldraw whiteboard.</p>
-                <button
-                  onClick={() => setActiveView('whiteboard')}
-                  className="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold"
-                >
-                  Open in Whiteboards
-                </button>
-              </div>
-            ) : activeNote ? (
-              <NoteEditor
-                key={activeNote.filename}
-                note={activeNote}
-                onSave={handleSaveNote}
-                onNavigateToNote={handleSelectNote}
+        <div className="flex-1 flex h-full overflow-hidden relative min-w-0">
+          {activeView === 'vault' && (
+            <div className="flex-1 flex h-full overflow-hidden">
+              <VaultExplorer
+                notes={notes}
+                activeFilename={activeFilename}
+                onSelectNote={handleSelectNote}
+                onDeleteNote={onDeleteNote}
+                searchTerm={searchTerm}
+                setSearchTerm={setSearchTerm}
               />
-            ) : (
-              <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
-                Select a note from the vault or click + Quick Create.
-              </div>
-            )}
-          </div>
-        )}
+              {activeNote?.type === 'diagram' ? (
+                <div className="flex-1 flex flex-col items-center justify-center text-slate-500 space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-violet-400">
+                    <span className="text-lg">🖼</span>
+                  </div>
+                  <p className="text-sm text-slate-300 font-medium">{activeNote.title}</p>
+                  <p className="text-xs text-slate-500">This vault file is a tldraw whiteboard.</p>
+                  <button
+                    onClick={() => setActiveView('whiteboard')}
+                    className="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold"
+                  >
+                    Open in Whiteboards
+                  </button>
+                </div>
+              ) : activeNote ? (
+                <NoteEditor
+                  key={activeNote.filename}
+                  note={activeNote}
+                  onSave={onSaveNote}
+                  onNavigateToNote={handleSelectNote}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
+                  Select a note from the vault or click + Quick Create.
+                </div>
+              )}
+            </div>
+          )}
 
-        {activeView === 'jarvis' && (
-          <JarvisView onNavigateToNote={handleSelectNote} />
-        )}
+          {activeView === 'whiteboard' && (
+            <DiagramEditor
+              diagrams={notes.filter((n) => n.type === 'diagram')}
+              activeDiagram={activeNote?.type === 'diagram' ? activeNote : null}
+              allVaultNotes={notes}
+              onSelectDiagram={onSelectDiagram}
+              onSaveDiagram={onSaveDiagram}
+              onDeleteDiagram={onDeleteNote}
+              onCreateDiagram={() => onQuickCreate('diagram')}
+              onNavigateToNote={handleSelectNote}
+            />
+          )}
 
-        {activeView === 'whiteboard' && (
-          <DiagramEditor
-            diagrams={notes.filter((n) => n.type === 'diagram')}
-            activeDiagram={activeNote?.type === 'diagram' ? activeNote : null}
-            allVaultNotes={notes}
-            onSelectDiagram={handleSelectDiagram}
-            onSaveDiagram={handleSaveDiagram}
-            onDeleteDiagram={handleDeleteNote}
-            onCreateDiagram={() => handleQuickCreate('diagram')}
-            onNavigateToNote={handleSelectNote}
-          />
-        )}
+          {activeView === 'kanban' && (
+            <KanbanBoard
+              tasks={notes.filter((n) => n.type === 'task')}
+              onUpdateTaskStatus={onUpdateTaskStatus}
+              onNavigateToNote={handleSelectNote}
+              onQuickCreateTask={() => onQuickCreate('task')}
+            />
+          )}
 
-        {activeView === 'kanban' && (
-          <KanbanBoard
-            tasks={notes.filter((n) => n.type === 'task')}
-            onUpdateTaskStatus={handleUpdateTaskStatus}
-            onNavigateToNote={handleSelectNote}
-            onQuickCreateTask={() => handleQuickCreate('task')}
-          />
-        )}
+          {activeView === 'graph' && (
+            <GraphView
+              nodes={graphData.nodes}
+              links={graphData.links}
+              onSelectNode={handleSelectNote}
+            />
+          )}
 
-        {activeView === 'agent' && (
-          <AgentChatView
-            chatNotes={notes.filter((n) => n.type === 'chat')}
-            ollamaStatus={ollamaStatus}
-            memoryIndex={memoryIndex}
-            onNavigateToNote={handleSelectNote}
-            onRefreshVault={loadVaultData}
-          />
-        )}
+          {activeView === 'git' && (
+            <GitAudit commits={gitCommits} onRefresh={onRefresh} />
+          )}
 
-        {activeView === 'graph' && (
-          <GraphView
-            nodes={graphData.nodes}
-            links={graphData.links}
-            onSelectNode={handleSelectNote}
-          />
-        )}
-
-        {activeView === 'git' && (
-          <GitAudit commits={gitCommits} onRefresh={loadVaultData} />
-        )}
+          <JarvisOverlay />
+        </div>
       </div>
-
-      {/* Slide-out AI Assistant Drawer */}
-      <AgentDrawer
-        isOpen={isAgentDrawerOpen}
-        onClose={() => setIsAgentDrawerOpen(false)}
-        ollamaStatus={ollamaStatus}
-        memoryIndex={memoryIndex}
-        onNavigateToNote={handleSelectNote}
-        onRefreshVault={loadVaultData}
-      />
     </div>
   );
 };

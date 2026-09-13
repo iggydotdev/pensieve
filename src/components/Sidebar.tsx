@@ -1,13 +1,12 @@
-import { FileText, Trello, Network, History, FolderKanban, Sparkles, Shapes, Cpu } from 'lucide-react';
+import { FileText, Trello, Network, History, FolderKanban, Shapes } from 'lucide-react';
 
-export type ViewMode = 'vault' | 'kanban' | 'whiteboard' | 'graph' | 'git' | 'agent' | 'jarvis';
+export type ViewMode = 'vault' | 'kanban' | 'whiteboard' | 'graph' | 'git';
 
 interface SidebarProps {
   activeView: ViewMode;
   setActiveView: (view: ViewMode) => void;
   noteCount: number;
   taskCount: number;
-  chatCount: number;
   diagramCount: number;
 }
 
@@ -16,7 +15,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setActiveView,
   noteCount,
   taskCount,
-  chatCount,
   diagramCount,
 }) => {
   const navItems = [
@@ -26,12 +24,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: FileText,
       badge: noteCount,
       color: 'text-purple-400',
-    },
-    {
-      id: 'jarvis' as ViewMode,
-      label: 'Jarvis Intelligence',
-      icon: Cpu,
-      color: 'text-violet-400',
     },
     {
       id: 'kanban' as ViewMode,
@@ -46,13 +38,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Shapes,
       badge: diagramCount,
       color: 'text-violet-400',
-    },
-    {
-      id: 'agent' as ViewMode,
-      label: 'Jarvis Chat',
-      icon: Sparkles,
-      badge: chatCount,
-      color: 'text-indigo-400',
     },
     {
       id: 'graph' as ViewMode,

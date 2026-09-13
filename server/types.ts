@@ -192,6 +192,12 @@ export interface GitStatus {
   behind?: number;
 }
 
+export interface JarvisStageContext {
+  filename?: string;
+  view?: string;
+  title?: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;

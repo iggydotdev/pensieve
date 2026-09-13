@@ -4,6 +4,7 @@ import {
   parsePensieveActions,
   stripPensieveActionFences,
   slugifyFilename,
+  resolveProposalTarget,
 } from '../server/agentActions';
 
 describe('parseExplicitTaskCommand', () => {
@@ -46,9 +47,49 @@ describe('parsePensieveActions', () => {
     expect(parsePensieveActions('```json\n{"action":"create_task","title":"Nope"}\n```')).toEqual([]);
   });
 
+  it('parses propose_change without a target so the open note can fill it in', () => {
+    const text = [
+      'I will update the open note.',
+      '```pensieve-action',
+      '{"action":"propose_change","title":"Clarify Git","reason":"Stage context","proposedContent":"# Git is memory"}',
+      '```',
+    ].join('\n');
+
+    expect(parsePensieveActions(text)).toEqual([
+      {
+        action: 'propose_change',
+        title: 'Clarify Git',
+        reason: 'Stage context',
+        targetFilename: undefined,
+        proposedContent: '# Git is memory',
+      },
+    ]);
+  });
+
   it('strips action fences from the visible reply', () => {
     const text = 'Done.\n```pensieve-action\n{"action":"create_task","title":"X"}\n```\n';
     expect(stripPensieveActionFences(text)).toBe('Done.');
+  });
+});
+
+describe('resolveProposalTarget', () => {
+  it('uses the action target when present', () => {
+    expect(
+      resolveProposalTarget(
+        { action: 'propose_change', targetFilename: 'architecture', proposedContent: 'x' },
+        'welcome.md'
+      )
+    ).toBe('architecture.md');
+  });
+
+  it('falls back to the open note', () => {
+    expect(
+      resolveProposalTarget({ action: 'propose_change', proposedContent: 'x' }, 'welcome.md')
+    ).toBe('welcome.md');
+  });
+
+  it('returns null when neither is set', () => {
+    expect(resolveProposalTarget({ action: 'propose_change', proposedContent: 'x' })).toBeNull();
   });
 });
 
