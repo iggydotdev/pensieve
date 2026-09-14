@@ -7,7 +7,7 @@ import {
   GitStatus,
   ChatMessage,
   MemoryIndex,
-  OllamaModel,
+  OllamaModel, OllamaStatus,
   VaultItemType,
   VaultConfig,
   VaultsListResponse,
@@ -31,8 +31,8 @@ export async function fetchVault(): Promise<NoteMetadata[]> {
   return res.json();
 }
 
-export async function searchVaultApi(query: string): Promise<NoteMetadata[]> {
-  const res = await fetch(`${API_BASE}/vault/search?q=${encodeURIComponent(query)}`);
+export async function searchVaultApi(query: string, signal?: AbortSignal): Promise<NoteMetadata[]> {
+  const res = await fetch(`${API_BASE}/vault/search?q=${encodeURIComponent(query)}`, { signal });
   if (!res.ok) throw new Error('Failed to search vault notes');
   return res.json();
 }
@@ -54,18 +54,19 @@ export async function saveNote(
     priority?: string;
     due?: string;
     content: string;
+    expectedRaw: string;
   }
-) {
+): Promise<{ raw: string; updatedAt: string }> {
   const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Failed to save note');
+  if (!res.ok) throw new Error((await res.json()).error || 'Failed to save note');
   return res.json();
 }
 
-export async function createNote(filename: string, payload: Parameters<typeof saveNote>[1]) {
+export async function createNote(filename: string, payload: Omit<Parameters<typeof saveNote>[1], 'expectedRaw'>) {
   const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
   });
@@ -81,12 +82,15 @@ export async function updateTaskStatusApi(filename: string, status: string) {
   return res.json();
 }
 
-export async function deleteNote(filename: string) {
+export async function deleteNote(filename: string, expectedRaw?: string) {
   const res = await fetch(`${API_BASE}/vault/${encodeURIComponent(filename)}`, {
     method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: expectedRaw === undefined ? undefined : JSON.stringify({ expectedRaw }),
   });
-  if (!res.ok) throw new Error('Failed to delete note');
-  return res.json();
+  const result = await res.json();
+  if (!res.ok || !result.success) throw new Error(result.error || 'Failed to delete note');
+  return result;
 }
 
 export async function fetchGraph(): Promise<{ nodes: GraphNode[]; links: GraphLink[] }> {
@@ -368,8 +372,8 @@ export async function rejectJarvisProposal(id: string, reason?: string): Promise
 }
 
 // Agent API
-export async function fetchOllamaModels(): Promise<{ available: boolean; error?: string; models: OllamaModel[] }> {
-  const res = await fetch(`${API_BASE}/agent/models`);
+export async function fetchOllamaModels(refresh = false): Promise<OllamaStatus> {
+  const res = await fetch(`${API_BASE}/agent/models${refresh ? '?refresh=1' : ''}`, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) return { available: false, error: 'Failed to query Ollama API', models: [] };
   return res.json();
 }
@@ -402,6 +406,20 @@ export async function sendAgentChatMessage(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error('Failed to communicate with agent');
+  if (!res.ok) throw new Error((await res.json()).error || 'Failed to communicate with agent');
+  return res.json();
+}
+
+export interface JarvisSettings { model: string; instructions: string }
+export async function fetchJarvisSettings(): Promise<JarvisSettings> {
+  const res = await fetch(API_BASE + '/agent/settings');
+  if (!res.ok) throw new Error('Could not load Jarvis settings.');
+  return res.json();
+}
+export async function saveJarvisSettings(settings: JarvisSettings): Promise<JarvisSettings> {
+  const res = await fetch(API_BASE + '/agent/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
+  });
+  if (!res.ok) throw new Error((await res.json()).error || 'Could not save Jarvis settings.');
   return res.json();
 }

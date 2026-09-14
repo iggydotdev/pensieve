@@ -225,6 +225,10 @@ export interface MemoryIndex {
   topLinkedNotes: Array<{ filename: string; title: string; linkCount: number }>;
 }
 
+export interface OllamaStatus {
+  available: boolean; error?: string; models: OllamaModel[];
+  embedding?: { model: string; available: boolean };
+}
 export interface OllamaModel {
   name: string;
   size: number;

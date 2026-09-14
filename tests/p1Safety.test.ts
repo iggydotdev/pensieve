@@ -28,6 +28,42 @@ const change = (targetFilename = 'note.md') => ({
 });
 
 describe('P1 data safety', () => {
+  it('rejects external edits and deleted files instead of overwriting or recreating them', async () => {
+    await saveVaultNote('edit.md', { content: 'Original' });
+    const original = (await getVaultNote('edit.md'))!;
+    await fs.writeFile(path.join(vault, 'edit.md'), 'External edit');
+    await expect(saveVaultNote('edit.md', { content: 'Stale draft', expectedRaw: original.raw })).rejects.toMatchObject({ code: 'SAVE_CONFLICT' });
+    expect(await fs.readFile(path.join(vault, 'edit.md'), 'utf8')).toBe('External edit');
+    await fs.remove(path.join(vault, 'edit.md'));
+    await expect(saveVaultNote('edit.md', { content: 'Stale draft', expectedRaw: original.raw })).rejects.toMatchObject({ code: 'SAVE_CONFLICT' });
+    expect(await fs.pathExists(path.join(vault, 'edit.md'))).toBe(false);
+  });
+
+  it('allows exactly one competing save and returns its precise saved revision', async () => {
+    await saveVaultNote('edit.md', { content: 'Original' });
+    const original = (await getVaultNote('edit.md'))!;
+    const results = await Promise.allSettled([
+      saveVaultNote('edit.md', { content: 'First', expectedRaw: original.raw }),
+      saveVaultNote('edit.md', { content: 'Second', expectedRaw: original.raw }),
+    ]);
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected']);
+    const saved = (results[0] as PromiseFulfilledResult<any>).value;
+    expect(saved.raw).toBe(await fs.readFile(path.join(vault, 'edit.md'), 'utf8'));
+    const next = await saveVaultNote('edit.md', { content: 'Next revision', expectedRaw: saved.raw });
+    expect(matter(next.raw).content).toContain('Next revision');
+  });
+
+  it('refuses capture undo if the note changed after the receipt was created', async () => {
+    await saveVaultNote('capture.md', { content: 'Original capture' });
+    const original = (await getVaultNote('capture.md'))!.raw;
+    await saveVaultNote('capture.md', { content: 'Edited after capture' });
+    await expect(deleteVaultNote('capture.md', original)).rejects.toThrow('edited');
+    const current = (await getVaultNote('capture.md'))!;
+    expect(current.content).toContain('Edited after capture');
+    await deleteVaultNote('capture.md', current.raw);
+    expect(await getVaultNote('capture.md')).toBeNull();
+  });
+
   it('changes task status without replacing its body or custom metadata', async () => {
     const raw = matter.stringify(`# Details
 

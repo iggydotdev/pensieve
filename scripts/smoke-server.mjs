@@ -56,6 +56,11 @@ try {
   assert.ok(asset);
   assert.equal((await fetch(new URL(asset, base))).status, 200);
   const initial = await api('vaults');
+  const preferences = { model: 'local-model', instructions: 'Keep replies concise.' };
+  assert.deepEqual(await api('agent/settings'), { model: '', instructions: '' });
+  await api('agent/settings', 'PUT', preferences);
+  assert.deepEqual(await api('agent/settings'), preferences);
+  await api('agent/settings', 'PUT', { model: null, instructions: '' }, 400);
   await api('vault/task.md', 'PUT', { type: 'task', title: 'Task', content: 'Keep this body', status: 'todo' }, 201);
   await api('vault/task.md', 'PUT', { content: 'Overwrite' }, 409);
   await api('vault/task.md/status', 'PATCH', { status: 'done' });
@@ -63,11 +68,16 @@ try {
   const proposal = (await api('jarvis/proposals', 'POST', {
     title: 'Change', reason: 'Smoke', actionType: 'modify_document', targetFilename: 'task.md', proposedContent: 'Proposal',
   })).proposal;
-  await api('vault/task.md', 'POST', { content: 'Newer work' });
+  const saveBase = (await api('vault/task.md')).raw;
+  await api('vault/task.md', 'POST', { content: 'Missing revision' }, 428);
+  await api('vault/task.md', 'POST', { content: 'Newer work', expectedRaw: saveBase });
+  await api('vault/task.md', 'POST', { content: 'Stale work', expectedRaw: saveBase }, 409);
+  assert.match((await api('vault/task.md')).content, /Newer work/);
   await api('jarvis/proposals/' + proposal.id + '/accept', 'POST', {}, 409);
   assert.equal((await api('vault/task.md')).content.trim(), 'Newer work');
   await api('index/full', 'POST', {});
   const other = (await api('vaults', 'POST', { name: 'Second', path: path.join(fixture, 'other') })).vault;
+  assert.deepEqual(await api('agent/settings'), { model: '', instructions: '' });
   await api('vault/b.md', 'PUT', { title: 'Beta', content: 'Beta' }, 201);
   await api('index/full', 'POST', {});
   assert.deepEqual((await api('documents')).map((d) => d.id), ['b.md']);
@@ -81,7 +91,9 @@ try {
   assert.equal((await api('vaults')).activeId, other.id);
   assert.deepEqual((await api('documents')).map((d) => d.id), ['b.md']);
   assert.equal((await api('vault/b.md')).title, 'Beta');
-  console.log('Production smoke passed: startup, static assets, API, task preservation, exclusive create, stale proposals, vault switching, restart.');
+  await api('vaults/switch', 'POST', { id: initial.activeId });
+  assert.deepEqual(await api('agent/settings'), preferences);
+  console.log('Production smoke passed: startup, static assets, API, task preservation, exclusive create, stale proposals, vault switching, settings persistence, restart.');
 } finally {
   await stop();
   await rm(fixture, { recursive: true, force: true });

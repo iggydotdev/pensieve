@@ -100,6 +100,8 @@ export class IndexerService {
 
     if (stored.repositoryCommit === currentCommit && this.documents.size > 0) {
       console.log('[IndexerService] Index already up to date with commit:', currentCommit);
+      // Also repair embeddings skipped while Ollama was offline, even without a new commit.
+      await this.computeEmbeddings(Array.from(this.documents.values()), currentCommit);
       return stored;
     }
 

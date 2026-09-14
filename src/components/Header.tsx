@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Brain, GitCommit, GitBranch, RefreshCw, Plus, ShieldCheck, Folder, ChevronDown, Check, Globe, RefreshCcw } from 'lucide-react';
 import { createCheckpoint, setGitRemoteApi } from '../api';
 import { VaultsListResponse } from '../types';
-import { JarvisHud } from '../jarvis/JarvisHud';
+import { useJarvis } from '../jarvis/JarvisContext';
+import { Sparkles, Settings } from 'lucide-react';
 
 interface HeaderProps {
   gitStatus: any;
@@ -23,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   onRefresh,
   onQuickCreate,
 }) => {
+  const { focusAsk, pendingProposals, openSettings } = useJarvis();
   const [isCheckpointing, setIsCheckpointing] = useState(false);
   const [checkpointMsg, setCheckpointMsg] = useState('');
   const [showCommitModal, setShowCommitModal] = useState(false);
@@ -113,179 +115,38 @@ export const Header: React.FC<HeaderProps> = ({
   const activeVault = vaultsData?.activeVault;
 
   return (
-    <header className="h-16 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md px-6 flex items-center justify-between z-30 relative">
-      {/* Brand, Logo & Vault Switcher */}
-      <div className="flex items-center space-x-3">
-        <div className="p-2 bg-gradient-to-tr from-purple-600 to-indigo-500 rounded-xl shadow-lg glow-purple">
-          <Brain className="w-6 h-6 text-white" />
-        </div>
-        <div className="relative">
-          <div className="flex items-center gap-2">
-            <h1 className="font-bold text-lg text-white tracking-tight">Pensieve</h1>
-
-            {/* Vault Switcher Dropdown Button */}
-            {vaultsData && (
-              <div className="relative">
-                <button
-                  onClick={() => setShowVaultMenu(!showVaultMenu)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/50 hover:bg-purple-900/60 text-purple-300 border border-purple-500/30 text-xs font-semibold transition-all shadow-sm"
-                  title="Switch or manage active vault"
-                >
-                  <Folder className="w-3.5 h-3.5 text-purple-400" />
-                  <span className="truncate max-w-[140px]">{activeVault?.name || 'Default Vault'}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-purple-400" />
-                </button>
-
-                {/* Vault Switcher Dropdown Menu */}
-                {showVaultMenu && (
-                  <div className="absolute left-0 top-9 w-64 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl p-2 z-50 text-xs space-y-1 animate-fade-in">
-                    <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                      Vault Repositories
-                    </div>
-
-                    {vaultsData.vaults.map((v) => {
-                      const isSelected = v.id === vaultsData.activeId;
-                      return (
-                        <button
-                          key={v.id}
-                          onClick={() => {
-                            setShowVaultMenu(false);
-                            if (!isSelected && onSwitchVault) {
-                              onSwitchVault(v.id);
-                            }
-                          }}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition-colors ${
-                            isSelected
-                              ? 'bg-purple-600/20 text-purple-300 font-semibold border border-purple-500/30'
-                              : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 truncate">
-                            <Folder className={`w-3.5 h-3.5 ${isSelected ? 'text-purple-400' : 'text-slate-500'}`} />
-                            <span className="truncate">{v.name}</span>
-                          </div>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-purple-400 shrink-0" />}
-                        </button>
-                      );
-                    })}
-
-                    <div className="pt-2 border-t border-slate-800 space-y-1">
-                      <button
-                        onClick={() => {
-                          setShowVaultMenu(false);
-                          setShowAddVaultModal(true);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-purple-400 hover:text-purple-300 hover:bg-purple-950/40 flex items-center gap-1.5 font-semibold"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add or Create Vault...
-                      </button>
-                      {activeVault && (
-                        <button
-                          onClick={() => {
-                            setShowVaultMenu(false);
-                            setRemoteUrlInput(activeVault.remoteUrl || '');
-                            setShowRemoteModal(true);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg text-cyan-400 hover:text-cyan-300 hover:bg-cyan-950/40 flex items-center gap-1.5 font-semibold"
-                        >
-                          <Globe className="w-3.5 h-3.5" />
-                          Configure Remote URL...
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+    <header className="app-header">
+      <div className="brand"><Brain size={22}/><strong>Pensieve</strong>
+        <details className="header-menu"><summary>{activeVault?.name || 'My vault'} <ChevronDown size={13}/></summary>
+          <div className="menu-panel">
+            {vaultsData?.vaults.map((v) => <button key={v.id} onClick={(e) => {
+              e.currentTarget.closest('details')?.removeAttribute('open'); onSwitchVault?.(v.id);
+            }}><Folder size={15}/>{v.name}{v.id === vaultsData.activeId && <Check size={14}/>}</button>)}
+            <button onClick={() => setShowAddVaultModal(true)}><Plus size={15}/>Add a vault</button>
+            <button onClick={() => { setRemoteUrlInput(activeVault?.remoteUrl || ''); setShowRemoteModal(true); }}><Globe size={15}/>Remote settings</button>
           </div>
-          <p className="text-xs text-slate-400">Git-Backed Second Brain & Task Engine</p>
-        </div>
+        </details>
       </div>
-
-      <JarvisHud />
-
-      {/* Controls & Git Sync */}
-      <div className="flex items-center space-x-3">
-        {/* Status Toast */}
-        {statusMessage && (
-          <div className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 animate-fade-in flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            {statusMessage}
+      <button className="header-jarvis" onClick={focusAsk}><Sparkles size={16}/><span>Call Jarvis</span><kbd>⌘ K</kbd>
+        {pendingProposals.length > 0 && <span className="pending-dot" title="Changes ready to review"/>}
+      </button>
+      <div className="header-actions">
+        <button onClick={openSettings} aria-label="Jarvis settings" title="Jarvis settings"><Settings size={17}/></button>
+        <details className="header-menu"><summary><span className={modifiedCount ? 'status-dot changed' : 'status-dot'}/><span>{modifiedCount ? 'Changes' : 'Saved locally'}</span><ChevronDown size={13}/></summary>
+          <div className="menu-panel right">
+            <p>{gitStatus?.currentBranch || 'No branch'} · {modifiedCount ? modifiedCount + ' changes' : 'Up to date'}</p>
+            <button onClick={handleSyncRemote} disabled={isSyncingGit}><RefreshCcw size={15}/>{isSyncingGit ? 'Syncing…' : 'Sync remote'}</button>
+            <button onClick={() => setShowCommitModal(true)}><GitCommit size={15}/>Create checkpoint</button>
+            <button onClick={onRefresh}><RefreshCw size={15}/>Refresh</button>
           </div>
-        )}
-
-        {/* Git Remote Sync Button */}
-        {onSyncGitRemote && (
-          <button
-            onClick={handleSyncRemote}
-            disabled={isSyncingGit}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-cyan-950/50 hover:bg-cyan-900/60 text-cyan-300 rounded-lg text-xs font-semibold border border-cyan-500/30 transition-all shadow-sm disabled:opacity-50"
-            title={activeVault?.remoteUrl ? `Sync with remote (${activeVault.remoteUrl})` : 'Sync Git Remote'}
-          >
-            <RefreshCcw className={`w-3.5 h-3.5 text-cyan-400 ${isSyncingGit ? 'animate-spin' : ''}`} />
-            {isSyncingGit ? 'Syncing...' : 'Git Sync'}
-          </button>
-        )}
-
-        {/* Git Status Pill */}
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-xs font-mono">
-          <GitBranch className="w-3.5 h-3.5 text-cyan-400" />
-          <span className="text-slate-300">{gitStatus?.currentBranch || 'main'}</span>
-          {modifiedCount > 0 ? (
-            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">
-              {modifiedCount} uncommitted
-            </span>
-          ) : (
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">
-              Clean
-            </span>
-          )}
-        </div>
-
-        {/* Quick Add Buttons */}
-        <button
-          onClick={() => onQuickCreate('note')}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5 text-purple-400" />
-          Note
-        </button>
-
-        <button
-          onClick={() => onQuickCreate('task')}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5 text-cyan-400" />
-          Task
-        </button>
-
-        <button
-          onClick={() => onQuickCreate('diagram')}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5 text-violet-400" />
-          Board
-        </button>
-
-        {/* Manual Git Checkpoint Button */}
-        <button
-          onClick={() => setShowCommitModal(true)}
-          className="flex items-center gap-1.5 px-4 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-lg text-xs font-medium shadow-md transition-all active:scale-95"
-        >
-          <GitCommit className="w-4 h-4" />
-          Checkpoint
-        </button>
-
-        <button
-          onClick={onRefresh}
-          title="Reload Vault & Git Status"
-          className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors"
-        >
-          <RefreshCw className="w-4 h-4" />
-        </button>
+        </details>
+        <details className="header-menu"><summary className="new-button"><Plus size={16}/>New</summary>
+          <div className="menu-panel right">{(['note','task','diagram'] as const).map((type) =>
+            <button key={type} onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); onQuickCreate(type); }}>{type === 'diagram' ? 'Whiteboard' : type === 'task' ? 'Task' : 'Note'}</button>)}
+          </div>
+        </details>
       </div>
-
+      {statusMessage && <div className="header-toast" role="status">{statusMessage}</div>}
       {/* Add Vault Modal */}
       {showAddVaultModal && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">

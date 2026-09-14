@@ -6,11 +6,21 @@ import {
   MemoryIndex,
   NoteFile,
   NoteMetadata,
-  OllamaModel,
+  OllamaModel, OllamaStatus,
 } from '../types';
 import { ViewMode } from '../components/Sidebar';
 
 export interface JarvisContextValue {
+  settingsOpen: boolean;
+  openSettings: () => void;
+  closeSettings: () => void;
+  settings: { model: string; instructions: string };
+  settingsLoading: boolean;
+  settingsError: string;
+  saveSettings: (settings: { model: string; instructions: string }) => Promise<void>;
+  refreshModels: () => Promise<void>;
+  capturedNote: { filename: string; title: string; raw: string } | null;
+  undoCapture: () => Promise<void>;
   overlayOpen: boolean;
   openOverlay: () => void;
   closeOverlay: () => void;
@@ -24,7 +34,7 @@ export interface JarvisContextValue {
   chatNotes: NoteMetadata[];
   selectedModel: string;
   setSelectedModel: (model: string) => void;
-  ollamaStatus: { available: boolean; error?: string; models: OllamaModel[] };
+  ollamaStatus: OllamaStatus;
   memoryIndex: MemoryIndex | null;
   isSending: boolean;
   statusAlert: string | null;

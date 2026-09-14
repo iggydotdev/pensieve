@@ -44,6 +44,9 @@ import { getKnowledgeService } from './knowledgeService';
 import { getJarvisService } from './jarvisService';
 import { getProposalService } from './proposalService';
 
+import { getEmbeddingService } from './embeddingService';
+import { readJarvisSettings, writeJarvisSettings } from './jarvisSettings';
+
 const app = express();
 const PORT = process.env.PORT || 3001;
 
@@ -221,19 +224,23 @@ app.patch('/api/vault/:filename/status', async (req, res) => {
 });
 
 app.post('/api/vault/:filename', async (req, res) => {
+  if (typeof req.body?.expectedRaw !== 'string') {
+    res.status(428).json({ error: 'A saved version is required. Reopen the item before saving.' });
+    return;
+  }
   try {
     const result = await saveVaultNote(req.params.filename, req.body);
     // Trigger incremental indexing after note modification
     getIndexerService().incrementalIndex().catch(() => {});
     res.json({ success: true, ...result });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(err.code === 'SAVE_CONFLICT' ? 409 : 500).json({ error: err.message });
   }
 });
 
 app.delete('/api/vault/:filename', async (req, res) => {
   try {
-    const result = await deleteVaultNote(req.params.filename);
+    const result = await deleteVaultNote(req.params.filename, req.body?.expectedRaw);
     getIndexerService().incrementalIndex().catch(() => {});
     res.json(result);
   } catch (err: any) {
@@ -546,10 +553,22 @@ app.post('/api/git/sync', async (req, res) => {
   }
 });
 
+app.get('/api/agent/settings', async (_req, res) => {
+  try { res.json(await readJarvisSettings()); }
+  catch (err: any) { res.status(500).json({ error: err.message }); }
+});
+app.put('/api/agent/settings', async (req, res) => {
+  try { res.json(await writeJarvisSettings(req.body)); }
+  catch (err: any) { res.status(400).json({ error: err.message }); }
+});
+
 app.get('/api/agent/models', async (req, res) => {
   try {
-    const status = await fetchOllamaModels();
-    res.json(status);
+    const embedder = getEmbeddingService();
+    if (req.query.refresh === '1') embedder.resetAvailability();
+    const [status, embeddingAvailable] = await Promise.all([fetchOllamaModels(), embedder.isAvailable()]);
+    res.json({ ...status, embedding: { model: embedder.getModel(), available: embeddingAvailable } });
+    if (embeddingAvailable) getIndexerService().incrementalIndex().catch(console.warn);
   } catch (err: any) {
     res.status(500).json({ available: false, error: err.message, models: [] });
   }

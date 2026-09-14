@@ -1,167 +1,299 @@
 # Pensieve
 
-Local, Git-backed second brain for notes, tasks, chats, and whiteboards.
+A local space to capture thoughts, find what you know, and turn ideas into action—with Jarvis on demand.
 
-Pensieve stores everything as plain Markdown in `vault/`. YAML frontmatter is the schema. Git is the database. There is no proprietary store and nothing to sync except the repo itself.
+Tell Jarvis:
 
-## Features
+> Hey Jarvis, take a note: We should revisit the onboarding flow next week.
 
-- **Flat vault** — every item is a `.md` file in `vault/`
-- **Notes** — Markdown editor with live preview and Obsidian-style `[[wiki-links]]`
-- **Tasks + Kanban** — `type: task` files with `todo` / `in_progress` / `done` status
-- **Whiteboards** — infinite [tldraw](https://tldraw.dev) canvases stored as `type: diagram`
-- **Agent sessions** — local Ollama chat, persisted as `type: chat` notes
-- **Graph** — force-directed map of wiki-links across the vault
-- **Git audit** — auto-commit on save, plus manual checkpoints
-- **Desktop + TUI** — Electron shell and an Ink terminal UI
+Pensieve saves your words as a note. Open it, edit it, connect it to other ideas, or undo the capture. Notes, tasks, conversations, and boards share one **Library**.
 
-## Quick start
+Pensieve is under active development. The main interface runs in a browser or an Electron desktop window. An optional terminal interface is also included.
+
+## Start here if you're not a developer
+
+### What is Pensieve?
+
+Think of Pensieve as a personal collection of thoughts with an assistant you can call when you need help.
+
+| Place | What you do there |
+| --- | --- |
+| **Jarvis** | Capture a thought, ask a question, or request an action |
+| **Library** | Browse everything, or filter to notes, tasks, conversations, and boards |
+| **Tasks** | Organize work on a Kanban board |
+| **Boards** | Sketch and arrange ideas on a canvas |
+| **Graph** | Explore links between items |
+| **History** | Inspect recorded changes |
+
+A **note** is one kind of item. The **Library** is the whole collection. A **vault** is the folder that holds a collection on your computer.
+
+### Getting it running
+
+This repository currently provides a source-based setup and a command for building a **Linux AppImage**. It does not provide a documented one-click Windows or macOS installer workflow.
+
+- **If someone has provided you with a packaged Linux build:** launch that application. The packaged desktop app starts its own local backend.
+- **If you're starting from this repository:** follow [Run from source](#run-from-source), or ask someone comfortable installing development tools to help with that one-time setup.
+
+You do not need to learn Git or Markdown to start capturing thoughts. Those are the file and history tools Pensieve uses underneath.
+
+### Your first five minutes
+
+1. Open **Jarvis** and enter:
+   > Take a note: Ask about the launch timeline at our next meeting.
+2. Use **Open** on the saved receipt to read the note. **Undo** removes the capture if it has not been edited.
+3. Open **Library** to find it again. Library search also looks inside item content.
+4. Use **Write** to edit the note, then **Save**. You can also use **Ctrl+S** or **Cmd+S**.
+5. Use **New → Task** to create work to track, or **New → Whiteboard** to create a visual board.
+6. Call Jarvis from anywhere with **Ctrl+K** or **Cmd+K**.
+
+You can also capture with `/note Your thought here`. Explicit note capture works without an AI model.
+
+### Turning on AI help
+
+AI replies use [Ollama](https://ollama.com), a separate application that runs models. Pensieve expects it on the same computer by default.
+
+Ask the person helping with setup to:
+
+1. Install and start Ollama.
+2. Install a model capable of generating chat replies.
+3. Optionally install `nomic-embed-text` for searching by meaning.
+4. Open the **Jarvis settings** gear, choose a chat model, and select **Save settings**.
+
+There are two different model jobs:
+
+| Model | Purpose |
+| --- | --- |
+| **Chat model** | Writes Jarvis's replies |
+| **Embedding model** | Helps retrieve related information by meaning; it does not write replies |
+
+The chat picker excludes embedding-only models. **Automatic** selects the first verified chat-capable model.
+
+In **Jarvis settings**, you can also add instructions such as “Keep answers concise” or “Use Australian English.” Preferences are saved for the current vault on this device. **Use defaults** resets the form; select **Save settings** to apply it.
+
+If Ollama is offline, you can still capture notes and use the workspace. Retrieval can fall back to keywords and links. Use **Refresh connection** after starting Ollama or installing a model; settings shows the embedding model's availability separately.
+
+### Saving and keeping your work
+
+- Notes use **Save** unless you enable **Autosave** in **Properties**.
+- Typing entered while a save is running stays in the editor as an unsaved change.
+- If another editor changes the file first, Pensieve rejects your stale save and keeps your draft. Copy your changes before reopening the latest version.
+- **Save before changing views or opening another item.** Unsaved drafts are not recovered after internal navigation.
+- Git history records changes locally. It is **not an off-device backup**. Back up your vault, including its hidden `.git` folder, and the Pensieve state folder if you want to preserve settings and pending proposals.
+
+You can configure a Git remote through the vault menu. Remote synchronization is an explicit operation.
+
+### Voice input
+
+Where supported, the microphone button starts dictation. You still submit the resulting text to Jarvis.
+
+“Hey Jarvis” is a supported phrase in a capture request; it is **not an always-listening wake word**. Dictation depends on your browser's speech-recognition support and permissions. It is not guaranteed to run locally or offline.
+
+## Run from source
+
+### Prerequisites
+
+- **Node.js 24** and npm; this is the runtime used for development checks.
+- **Git**, available on your PATH.
+- Optional: **Ollama** for model-backed replies and embeddings.
+
+Clone the repository and install its locked dependencies:
 
 ```bash
-npm install
+git clone https://github.com/iggydotdev/pensieve.git
+cd pensieve
+npm ci
 npm run dev
 ```
 
-That starts the Express API on `http://localhost:3001` and the Vite client on `http://localhost:3000`.
+Open **http://localhost:3000**. The development API runs on **http://localhost:3001**. Keep the terminal running while using the app; press **Ctrl+C** to stop it.
 
-| Script | What it does |
+Pensieve stores default development data in `vault/` and configuration in `.pensieve/`, relative to the project directory. The vault has its own Git repository, separate from the application source repository.
+
+If Git reports a missing identity, configure a name and email for the vault repository:
+
+```bash
+git -C vault config user.name "Your Name"
+git -C vault config user.email "you@example.com"
+```
+
+Replace those examples with the identity you want attached to your local history.
+
+### Desktop and terminal interfaces
+
+To open the development app in Electron, leave `npm run dev` running and use a second terminal:
+
+```bash
+npm run desktop
+```
+
+To build the configured Linux desktop package:
+
+```bash
+npm run build:desktop
+```
+
+Output goes to `dist-desktop/`. A packaged app starts the backend on an available loopback port and serves the UI from the same origin. Its default data lives under Electron's user-data directory rather than inside the installed application.
+
+The optional Ink terminal interface runs with:
+
+```bash
+npm run tui
+```
+
+The TUI is a separate, more limited interface. It does not have full feature parity with the browser and desktop UI.
+
+### Available commands
+
+| Command | Purpose |
 | --- | --- |
-| `npm run dev` | API + web UI together |
-| `npm run dev:server` | API only (`tsx watch`) |
-| `npm run dev:client` | Vite only |
-| `npm run build` | Typecheck + production bundle |
-| `npm run tui` | Terminal UI (`tsx tui/index.tsx`) |
-| `npx pensieve` | Same TUI via the `tui/cli.js` bin (requires `tsx`) |
-| `npm test` | Unit tests (Vitest) |
-| `npm run desktop` | Electron window (expects the API) |
-| `npm run build:desktop` | Linux AppImage via electron-builder |
+| `npm run dev` | Start the API and browser UI together |
+| `npm run dev:server` | Start only the development API |
+| `npm run dev:client` | Start only Vite |
+| `npm run build` | Type-check and build the client and server |
+| `npm run desktop` | Open Electron against the running development UI |
+| `npm run build:desktop` | Build the configured Linux AppImage |
+| `npm run tui` | Start the terminal interface |
+| `npm test` | Run the regression suite |
+| `npm run test:watch` | Run tests in watch mode |
+| `npm run test:production` | Build and run disposable-vault production smoke checks |
 
-Optional: run [Ollama](https://ollama.com) on `localhost:11434` if you want the agent drawer and session view.
+`npm run preview` previews the Vite client output only; it does not start the backend or configure the development API proxy.
 
-## Vault format
+## Jarvis and retrieval
 
-Every file is Markdown with YAML frontmatter:
+Jarvis combines keyword matching, links between documents, and optional dense embeddings. `nomic-embed-text` is the default embedding model, accessed through Ollama.
 
-```md
+To install that embedding model on a machine with Ollama:
+
+```bash
+ollama pull nomic-embed-text
+```
+
+Chat models are discovered through their reported capabilities. Model discovery does not block the workspace, and Ollama requests have timeouts. Embedding availability is rechecked after temporary failures; refreshing the connection can rebuild missing embeddings without requiring another Git commit.
+
+There are different action paths:
+
+- **Explicit note capture** saves the supplied text directly, without asking a model to rewrite it.
+- **Explicit `/task Task title` requests** can create a task directly.
+- **Model-generated task actions** can also create tasks.
+- **Proposed document changes** are presented for review before acceptance.
+
+Accepting a proposal checks that its original file version is still current. Stale proposals must be regenerated. This review mechanism does not mean that every Jarvis action requires approval.
+
+Connection discovery and contradiction detection include heuristics. Treat suggestions as prompts to review your information, not proof that two documents conflict.
+
+## Configuration and storage
+
+Set environment variables before starting the backend; restart it after changing them.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OLLAMA_URL` | `http://localhost:11434` | Ollama service address |
+| `JARVIS_EMBED_MODEL` | `nomic-embed-text` | Embedding model |
+| `JARVIS_MODEL` | `qwen2.5:latest` | Model used by the knowledge-service synthesis path; distinct from the chat preference in settings |
+| `PENSIEVE_VAULT_DIR` | `./vault` | Override the active vault directory |
+| `PENSIEVE_STATE_DIR` | `./.pensieve` | Configuration and auxiliary state directory |
+| `PORT` | `3001` | Backend port |
+| `PENSIEVE_STATIC_DIR` | Unset | Built client directory to serve from the backend |
+
+The development proxy targets port 3001. If you change the backend port, update the proxy in `vite.config.ts` too.
+
+Multiple vaults can be added and selected through the vault menu. Auxiliary state is separated by vault path under:
+
+```text
+.pensieve/
+├── config.json
+└── vaults/<vault-path-hash>/
+    ├── jarvis-settings.json
+    ├── index_state.json
+    ├── embeddings_cache.json
+    └── ... memory and proposal state
+```
+
+The Markdown files are the primary content, and Git stores their history. Settings, caches, and pending proposals also exist outside the vault; a vault-only copy does not preserve all application state.
+
+## File format
+
+Vaults are flat directories of Markdown files with YAML frontmatter:
+
+```markdown
 ---
-title: "Welcome to Pensieve"
+title: Launch planning
 type: note
 status: active
-createdAt: "2026-07-29T21:00:00Z"
-updatedAt: "2026-07-29T21:00:00Z"
-tags: ["pensieve", "guide"]
-keywords: ["welcome"]
-links: ["architecture.md"]
+tags: [launch, planning]
+keywords: [onboarding]
 ---
 
-Link other files with [[architecture.md]].
+Ask about the timeline. See [[launch-task.md]].
 ```
 
-`type` is one of `note`, `task`, `chat`, or `diagram`. The UI labels diagrams as **Whiteboards**.
+| Stored type | UI label |
+| --- | --- |
+| `note` | Note |
+| `task` | Task |
+| `chat` | Conversation |
+| `diagram` | Board |
 
-Wiki-links (`[[filename.md]]`) are parsed on save and become graph edges plus backlinks.
+Wiki-links such as `[[launch-task]]` and `[[launch-task.md]]` connect items. Links support aliases and contribute to the graph and backlinks.
 
-### Tasks
+Tasks use `backlog`, `todo`, `in_progress`, or `done` status. Optional fields include `priority` (`low`, `medium`, `high`, `urgent`) and `due` (a date). Moving a Kanban card changes its status without replacing its body.
 
-```yaml
-type: task
-status: todo          # backlog | todo | in_progress | done
-priority: medium      # low | medium | high | urgent
-due: "2026-08-20"
+Boards store a tldraw snapshot in a fenced JSON block inside the Markdown file. The container is readable text, but interpreting the canvas requires a compatible renderer.
+
+Nested paths, traversal paths, and symlink entries are rejected. Existing Markdown collections with nested folders are not directly supported by the flat-vault model.
+
+## Architecture and development
+
+```text
+src/
+├── components/          Workspace views
+├── hooks/               Dictation and isolated Library search
+├── jarvis/              Capture, conversations, settings, and proposals
+└── api.ts               Client for /api/*
+server/
+├── vaultStorage.ts      Path checks, write queue, atomic publication
+├── vaultService.ts      Markdown parsing, reads, updates, and search
+├── gitService.ts        Git history, checkpoints, and synchronization
+├── indexerService.ts    Document indexing and embedding repair
+├── embeddingService.ts  Ollama embeddings and vector cache
+├── knowledgeService.ts  Retrieval and synthesis
+├── agentService.ts      Chat and action handling
+├── proposalService.ts   Reviewed document changes
+├── jarvisSettings.ts    Vault-scoped assistant preferences
+└── server.ts            HTTP API
+electron/                Desktop lifecycle and local backend startup
+tui/                     Optional terminal interface
+tests/                   Service and UI regression tests
+scripts/                 Build support and production smoke checks
 ```
 
-The Kanban board is just those files grouped by `status`. Dragging a card writes the new status back to frontmatter and commits it.
+Boards, Tasks, Graph, History, and the note editor load on demand. Library search results are kept separate from the full collection.
 
-### Whiteboards
+File writes are serialized per vault and published atomically. New items use exclusive creation. Ordinary HTTP updates require the original `expectedRaw` contents: a missing revision returns **428**, and a changed or deleted target returns **409**. Successful saves return the acknowledged file revision so the editor can preserve newer typing.
 
-Whiteboards are the same vault files. The body keeps wiki-links (so boards show up in the graph) and a fenced `json` block with the tldraw snapshot:
+Saving an item writes its content and attempts a file-specific Git commit. Manual checkpoints include pending vault changes. Proposal acceptance requires a successful commit and attempts to restore the reviewed input on commit failure.
 
-    ---
-    title: System Architecture Whiteboard
-    type: diagram
-    status: active
-    tags: [diagram, whiteboard, architecture]
-    links: [welcome.md, architecture.md]
-    ---
-
-    [[welcome.md]]
-    [[architecture.md]]
-
-    ```json
-    { "document": { "store": {} }, "session": {} }
-    ```
-
-Create one from **Board** in the header, or from **Whiteboards** in the sidebar. Save writes the snapshot into the markdown file and auto-commits it, same as a note.
-
-## Layout
-
-```
-pensieve/
-├── src/                 React web UI
-│   ├── components/      Vault, Kanban, Whiteboards, Graph, Git, Agent
-│   └── api.ts           Client for /api/*
-├── server/              Express API
-│   ├── vaultService.ts  Read / write / parse vault markdown
-│   ├── graphService.ts  Wiki-link graph
-│   ├── gitService.ts    Auto-commit + checkpoints
-│   └── agentService.ts  Ollama + memory index
-├── vault/               Your files (the source of truth)
-├── tui/                 Ink terminal client
-└── electron/            Desktop wrapper
-```
-
-## Linking and the graph
-
-- Write `[[welcome.md]]` or `[[welcome]]` in any note, task, chat, or whiteboard
-- The graph colors notes (purple), tasks (cyan / green when done), chats (indigo), and whiteboards (violet)
-- Click a node to open it in the matching view
-
-## Git
-
-The **vault** is its own Git repository (`vault/.git`). The app repo at the project root is only for Pensieve source code.
-
-Saving a note, task, chat, or whiteboard stages that file **inside `vault/`** and commits it. If the working tree is clean, the save is skipped — no empty commits.
-
-```
-Update welcome - 2026-08-15 14:02:11
-```
-
-**Checkpoint** stages everything under `vault/` (never the app source tree) and commits only when there are changes. The Git Audit view lists vault history.
-
-Override the vault location with `PENSIEVE_VAULT_DIR` (used by tests).
-
-## Agent task creation
-
-The agent will not create a task because you said "add task tracking" in a sentence. Tasks are created only when:
-
-- you run an explicit `/task Title of the work` command, or
-- the model emits a structured fence:
-
-````
-```pensieve-action
-{"action":"create_task","title":"Title of the work","status":"todo","priority":"medium"}
-```
-````
-
-## Tests
+### Verification
 
 ```bash
 npm test
+npm run test:production
 ```
 
-Covers wiki-link parsing, vault index/backlinks (no full re-read on each open), vault-scoped git, skipped empty commits, and the agent task-creation guards.
+Regression coverage includes save conflicts, delayed saves, task-body preservation, path checks, proposal safety, settings isolation, AI recovery, nonblocking startup, search races, and autosave normalization.
+
+Production smoke checks use disposable vaults to exercise startup, built assets, API behavior, vault switching, settings persistence, and restart. Tests isolate their state and mock Ollama requests; they do not establish live model quality or microphone compatibility.
+
+## Current limitations
+
+- Save before navigating away from an edited item; recovery of unsaved navigation drafts is not implemented.
+- Files edited outside Pensieve without a Git commit can leave the knowledge index stale. Use **History → Full Index** to rebuild it.
+- Chat model quality and speed depend on the installed model and hardware.
+- Browser dictation support varies; wake-word activation is not implemented.
+- Git history and remote synchronization are not automatic off-device backup guarantees.
+- Desktop packaging is currently configured for Linux; the TUI has a smaller feature set.
 
 ## License
 
-Private project. See `package.json` for author info.
-
-## Data safety and production checks
-
-- New items use UUID filenames and an exclusive-create endpoint; an existing name returns HTTP 409.
-- Kanban changes only task status and preserves the body and other metadata.
-- Vault files are flat Markdown files. Nested paths, traversal, and symlink entries are rejected.
-- Proposals belong to a specific vault. Acceptance checks the original file hash and existence, rejects stale proposals, and requires a real Git commit. Failed commits restore the reviewed file when it has not been edited again.
-- Indexes, embeddings, memory, and proposals are stored separately for each vault under `.pensieve/vaults/<vault-path-hash>/`. Existing unscoped cache files are left untouched; caches rebuild. Legacy pending proposals must be regenerated so their vault and reviewed input are known.
-- Packaged Electron starts the backend on an available loopback port, waits for readiness, and loads the UI from that same origin. User notes and configuration live in Electron's writable user-data directory; the app does not bundle the developer vault.
-
-Run `npm test` for isolated regression tests, and `npm run test:production` for a build plus a disposable-vault startup/API smoke test. Tests do not contact Ollama or use your configuration.
+This is a private project. No standalone license file is included in this repository. See `package.json` for author information.

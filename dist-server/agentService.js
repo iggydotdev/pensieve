@@ -20,24 +20,39 @@ const agentActions_1 = require("./agentActions");
 const knowledgeService_1 = require("./knowledgeService");
 const jarvisService_1 = require("./jarvisService");
 const proposalService_1 = require("./proposalService");
+const jarvisSettings_1 = require("./jarvisSettings");
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const memoryIndexPath = () => path_1.default.join((0, vaultStorage_1.vaultStateDir)((0, vaultService_1.getVaultDir)()), 'memory_index.json');
 async function fetchOllamaModels() {
     try {
-        const res = await fetch(`${OLLAMA_BASE_URL}/api/tags`);
-        if (!res.ok) {
-            return { available: false, error: `Ollama returned HTTP ${res.status}`, models: [] };
-        }
+        const signal = AbortSignal.timeout(5000);
+        const res = await fetch(`${OLLAMA_BASE_URL}/api/tags`, { signal });
+        if (!res.ok)
+            throw new Error('Model discovery failed');
         const data = await res.json();
-        const models = (data.models || []).map((m) => ({
-            name: m.name,
-            size: m.size,
-            modified_at: m.modified_at,
+        const inspected = await Promise.all((data.models || []).map(async (model) => {
+            try {
+                const details = await fetch(`${OLLAMA_BASE_URL}/api/show`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: model.name }), signal,
+                });
+                if (!details.ok)
+                    return null;
+                const info = await details.json();
+                return { name: model.name, size: model.size, modified_at: model.modified_at,
+                    capabilities: Array.isArray(info.capabilities) ? info.capabilities : [] };
+            }
+            catch {
+                return null;
+            }
         }));
-        return { available: true, models };
+        return { available: true,
+            models: inspected.filter((model) => !!model && model.capabilities.includes('completion')),
+            embeddingModels: inspected.filter((model) => !!model && model.capabilities.includes('embedding')),
+        };
     }
-    catch (err) {
-        return { available: false, error: 'Ollama is offline or unreachable at http://localhost:11434', models: [] };
+    catch {
+        return { available: false, error: 'Ollama is offline or model discovery timed out.', models: [], embeddingModels: [] };
     }
 }
 // Relevant Note RAG Search Engine — uses the in-memory vault index (no per-query disk scan)
@@ -187,17 +202,25 @@ ${contradictionWarning}
 ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filename}]] (${t.title}) ${t.priority ? `[Priority: ${t.priority}]` : ''}`).join('\n')}
 [END CONTEXT]
 `;
+    const settings = await (0, jarvisSettings_1.readJarvisSettings)();
+    const discovery = await fetchOllamaModels();
+    const requestedModel = payload.model && payload.model !== 'jarvis' ? payload.model : settings.model;
+    const chatModel = requestedModel || discovery.models[0]?.name;
+    if (discovery.available && !discovery.models.some(model => model.name === chatModel)) {
+        throw new Error('Choose an available chat model in Jarvis settings. Embedding models cannot generate replies.');
+    }
     const systemMessage = {
         role: 'system',
-        content: `${payload.systemPersona || memoryIndex.systemPersona}\n\n${memoryContext}`,
+        content: `${payload.systemPersona || memoryIndex.systemPersona}\n\n${settings.instructions ? 'User preferences:\n' + settings.instructions + '\n\n' : ''}${memoryContext}`,
     };
     const formattedMessages = [systemMessage, ...payload.messages];
     try {
         const res = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
+            signal: AbortSignal.timeout(60000),
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                model: payload.model,
+                model: chatModel || payload.model,
                 messages: formattedMessages.map(m => ({ role: m.role, content: m.content })),
                 stream: false,
             }),

@@ -230,6 +230,7 @@ export async function saveVaultNote(filename: string, payload: {
   due?: string;
   model?: string;
   content: string;
+  expectedRaw?: string;
 }, options: { createOnly?: boolean; vaultPath?: string } = {}) {
   const vault = options.vaultPath || getVaultDir();
   return withVaultWrite(vault, () => saveVaultNoteUnlocked(vault, filename, payload, options.createOnly));
@@ -239,6 +240,16 @@ async function saveVaultNoteUnlocked(vault: string, filename: string, payload: P
   await fs.mkdirp(vault);
   const filePath = safeVaultPath(vault, filename);
   const cleanFilename = path.basename(filePath);
+
+  if (payload.expectedRaw !== undefined) {
+    const currentRaw = await fs.readFile(filePath, 'utf8').catch((err) => {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    });
+    if (currentRaw !== payload.expectedRaw) {
+      throw Object.assign(new Error('This item changed since you opened it. Your draft has been kept. Copy your changes before reopening the latest version.'), { code: 'SAVE_CONFLICT' });
+    }
+  }
 
   let existingFrontmatter: Record<string, any> = {};
   let isNew = !await fs.pathExists(filePath);
@@ -287,6 +298,8 @@ async function saveVaultNoteUnlocked(vault: string, filename: string, payload: P
   return {
     filename: cleanFilename,
     git: gitRes,
+    raw: newRawContent,
+    updatedAt: now,
   };
 }
 
@@ -307,11 +320,14 @@ export async function updateTaskStatus(filename: string, status: string) {
   });
 }
 
-export async function deleteVaultNote(filename: string) {
+export async function deleteVaultNote(filename: string, expectedRaw?: string) {
   const vault = getVaultDir();
   return withVaultWrite(vault, async () => {
     const filePath = safeVaultPath(vault, filename);
     if (!await fs.pathExists(filePath)) return { success: false, error: 'File not found' };
+    if (expectedRaw !== undefined && await fs.readFile(filePath, 'utf8') !== expectedRaw) {
+      throw new Error('This note has been edited. Open it to review your changes.');
+    }
     await fs.remove(filePath);
     invalidateVaultIndex();
     await gitAutoCommit(path.basename(filePath), 'Delete', vault);

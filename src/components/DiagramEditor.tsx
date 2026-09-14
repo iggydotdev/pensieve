@@ -22,7 +22,7 @@ interface DiagramEditorProps {
   onSelectDiagram: (filename: string) => void;
   onSaveDiagram: (
     filename: string,
-    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string }
+    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string; expectedRaw: string }
   ) => Promise<void>;
   onDeleteDiagram: (filename: string) => Promise<void>;
   onCreateDiagram: () => Promise<void>;
@@ -152,6 +152,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       const newContent = formatDiagramContent(currentSnapshot, existingWikiLinks);
 
       await onSaveDiagram(activeDiagram.filename, {
+        expectedRaw: activeDiagram.raw,
         title: title || activeDiagram.title,
         type: 'diagram',
         tags: ['diagram', 'whiteboard', ...activeDiagram.tags.filter((t) => t !== 'diagram' && t !== 'whiteboard')],
@@ -186,6 +187,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     const newContent = formatDiagramContent(currentSnapshot, currentWikiLinks);
 
     await onSaveDiagram(activeDiagram.filename, {
+        expectedRaw: activeDiagram.raw,
       title,
       type: 'diagram',
       tags: activeDiagram.tags,

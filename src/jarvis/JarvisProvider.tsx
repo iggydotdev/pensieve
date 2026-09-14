@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   acceptJarvisProposal,
+  createNote,
+  deleteNote,
   fetchJarvisInsights,
   fetchJarvisProposals,
   fetchNote,
+  fetchJarvisSettings,
+  saveJarvisSettings,
+  fetchOllamaModels,
   rejectJarvisProposal,
   sendAgentChatMessage,
 } from '../api';
@@ -15,10 +20,11 @@ import {
   MemoryIndex,
   NoteFile,
   NoteMetadata,
-  OllamaModel,
+  OllamaModel, OllamaStatus,
 } from '../types';
 import { JarvisContext, JarvisContextValue } from './JarvisContext';
 import { parseChatMessages } from './parseChatNote';
+import { parseNoteCapture } from './capture';
 
 interface JarvisProviderProps {
   children: React.ReactNode;
@@ -26,7 +32,7 @@ interface JarvisProviderProps {
   activeView: ViewMode;
   activeNote: NoteFile | null;
   chatNotes: NoteMetadata[];
-  ollamaStatus: { available: boolean; error?: string; models: OllamaModel[] };
+  ollamaStatus: OllamaStatus;
   memoryIndex: MemoryIndex | null;
   onRefreshVault: () => void;
   onNavigateToNote: (filename: string) => void;
@@ -38,11 +44,37 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
   activeView,
   activeNote,
   chatNotes,
-  ollamaStatus,
+  ollamaStatus: initialOllamaStatus,
   memoryIndex,
   onRefreshVault,
   onNavigateToNote,
 }) => {
+  const [ollamaStatus, setOllamaStatus] = useState(initialOllamaStatus);
+  useEffect(() => setOllamaStatus(initialOllamaStatus), [initialOllamaStatus]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState({ model: '', instructions: '' });
+  const [settingsLoading, setSettingsLoading] = useState(true);
+  const [settingsError, setSettingsError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    fetchJarvisSettings().then((value) => {
+      if (!cancelled) { setSettings(value); setSelectedModel(value.model); }
+    }).catch((err) => { if (!cancelled) setSettingsError(err.message); })
+      .finally(() => { if (!cancelled) setSettingsLoading(false); });
+    return () => { cancelled = true; };
+  }, []);
+  const saveSettings = useCallback(async (value: { model: string; instructions: string }) => {
+    const saved = await saveJarvisSettings(value);
+    setSettings(saved);
+    setSelectedModel(saved.model);
+    setSettingsError('');
+  }, []);
+  const refreshModels = useCallback(async () => {
+    setOllamaStatus(await fetchOllamaModels(true));
+  }, []);
+  const openSettings = useCallback(() => { setSettingsOpen(true); setOverlayOpen(true); }, []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const [capturedNote, setCapturedNote] = useState<{ filename: string; title: string; raw: string } | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -72,16 +104,13 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
     refreshMeta();
   }, [refreshMeta]);
 
-  useEffect(() => {
-    if (ollamaStatus.models.length > 0 && !selectedModel) {
-      setSelectedModel(ollamaStatus.models[0].name);
-    }
-  }, [ollamaStatus, selectedModel]);
+
 
   const openOverlay = useCallback(() => setOverlayOpen(true), []);
   const closeOverlay = useCallback(() => setOverlayOpen(false), []);
 
   const focusAsk = useCallback(() => {
+    setSettingsOpen(false);
     setOverlayOpen(true);
     requestAnimationFrame(() => askRef.current?.focus());
   }, []);
@@ -117,13 +146,23 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       setOverlayOpen(true);
 
       try {
+        const capture = parseNoteCapture(textToSend);
+        if (capture) {
+          const filename = 'note-' + crypto.randomUUID() + '.md';
+          await createNote(filename, { ...capture, type: 'note', status: 'active' });
+          const saved = await fetchNote(filename);
+          setCapturedNote({ filename, title: capture.title, raw: saved.raw });
+          setMessages([...nextMessages, { role: 'assistant', content: 'Saved your note. Your words, just as you captured them.', timestamp: new Date().toISOString() }]);
+          onRefreshVault();
+          return;
+        }
         const res = await sendAgentChatMessage({
           model: selectedModel || 'jarvis',
           messages: nextMessages,
           sessionFilename: sessionFilename || undefined,
           context: {
             filename: activeFilename || undefined,
-            view: activeView,
+            view: activeView === 'home' ? 'vault' : activeView,
             title: activeNote?.title,
           },
         });
@@ -138,6 +177,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
           flash(res.error || 'Jarvis failed to respond');
         }
       } catch (err: any) {
+        setDraft(textToSend);
         flash(err.message || 'Jarvis failed to respond');
       } finally {
         setIsSending(false);
@@ -148,6 +188,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       isSending,
       messages,
       selectedModel,
+      ollamaStatus,
       sessionFilename,
       activeFilename,
       activeView,
@@ -203,6 +244,8 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
   );
 
   const newSession = useCallback(() => {
+    setSettingsOpen(false);
+    setCapturedNote(null);
     setSessionFilename(null);
     setMessages([]);
     setOverlayOpen(true);
@@ -233,8 +276,23 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
     [insights]
   );
 
+  const undoCapture = useCallback(async () => {
+    if (!capturedNote) return;
+    try {
+      const current = await fetchNote(capturedNote.filename);
+      if (current.raw !== capturedNote.raw) { flash('This note has been edited. Open it to review your changes.'); return; }
+      await deleteNote(capturedNote.filename, capturedNote.raw);
+      setCapturedNote(null);
+      flash('Capture undone');
+      setMessages((prev) => [...prev, { role: 'assistant', content: 'Capture undone. The note has been removed.', timestamp: new Date().toISOString() }]);
+      onRefreshVault();
+    } catch (err: any) { flash(err.message || 'Could not undo capture'); }
+  }, [capturedNote, onRefreshVault]);
+
   const value = useMemo<JarvisContextValue>(
     () => ({
+      settingsOpen, openSettings, closeSettings, settings, settingsLoading, settingsError, saveSettings, refreshModels,
+      capturedNote, undoCapture,
       overlayOpen,
       openOverlay,
       closeOverlay,
@@ -266,6 +324,8 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       navigateToNote: onNavigateToNote,
     }),
     [
+      settingsOpen, openSettings, closeSettings, settings, settingsLoading, settingsError, saveSettings, refreshModels,
+      capturedNote, undoCapture,
       overlayOpen,
       openOverlay,
       closeOverlay,

@@ -48,6 +48,8 @@ class EmbeddingService {
     model;
     cache = new Map();
     available = null;
+    availabilityCheckedAt = 0;
+    getModel() { return this.model; }
     cachePath;
     constructor(model, vaultPath = (0, gitService_1.getVaultPath)()) {
         this.model = model || DEFAULT_EMBED_MODEL;
@@ -57,8 +59,9 @@ class EmbeddingService {
      * Check if Ollama embedding model is available.
      */
     async isAvailable() {
-        if (this.available !== null)
+        if (this.available !== null && Date.now() - this.availabilityCheckedAt < 10000)
             return this.available;
+        this.availabilityCheckedAt = Date.now();
         try {
             const res = await fetch(`${OLLAMA_BASE_URL}/api/tags`, { signal: AbortSignal.timeout(3000) });
             if (!res.ok) {
@@ -67,7 +70,7 @@ class EmbeddingService {
             }
             const data = await res.json();
             const models = (data.models || []).map((m) => m.name);
-            const available = models.some((m) => m.includes(this.model.replace(':latest', '')));
+            const available = models.some((m) => (m.includes(':') ? m : m + ':latest') === (this.model.includes(':') ? this.model : this.model + ':latest'));
             this.available = available;
             if (!available) {
                 console.log(`[EmbeddingService] Model '${this.model}' not found in Ollama. Available: ${models.join(', ')}`);
@@ -84,6 +87,7 @@ class EmbeddingService {
      */
     resetAvailability() {
         this.available = null;
+        this.availabilityCheckedAt = 0;
     }
     /**
      * Embed a single text string into a dense vector.
@@ -93,6 +97,7 @@ class EmbeddingService {
             return null;
         try {
             const res = await fetch(`${OLLAMA_BASE_URL}/api/embed`, {
+                signal: AbortSignal.timeout(15000),
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -165,7 +170,8 @@ class EmbeddingService {
             });
         }
         // Save cache
-        await this.saveCache(commitHash);
+        if (toEmbed.length > 0)
+            await this.saveCache(commitHash);
         return embeddings.filter(Boolean);
     }
     /**

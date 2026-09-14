@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel, VaultItemType, VaultsListResponse } from './types';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import { NoteMetadata, NoteFile, GraphNode, GraphLink, GitCommit, GitStatus, MemoryIndex, OllamaModel, OllamaStatus, VaultItemType, VaultsListResponse } from './types';
 import {
   fetchVault,
   fetchNote,
@@ -21,17 +21,27 @@ import {
 import { Header } from './components/Header';
 import { Sidebar, ViewMode } from './components/Sidebar';
 import { VaultExplorer } from './components/VaultExplorer';
-import { NoteEditor } from './components/NoteEditor';
-import { KanbanBoard } from './components/KanbanBoard';
-import { GraphView } from './components/GraphView';
-import { GitAudit } from './components/GitAudit';
-import { DiagramEditor } from './components/DiagramEditor';
+
+
+
+
+
 import { JarvisProvider } from './jarvis/JarvisProvider';
 import { JarvisOverlay } from './jarvis/JarvisOverlay';
 import { useJarvis } from './jarvis/JarvisContext';
+import { JarvisHome } from './components/JarvisHome';
+import { useLibrarySearch } from './hooks/useLibrarySearch';
+import { PanelLeft } from 'lucide-react';
+
+// Load workspace views only when opened; keep the Jarvis shell available during loading.
+const NoteEditor = lazy(() => import('./components/NoteEditor').then((module) => ({ default: module.NoteEditor })));
+const KanbanBoard = lazy(() => import('./components/KanbanBoard').then((module) => ({ default: module.KanbanBoard })));
+const GraphView = lazy(() => import('./components/GraphView').then((module) => ({ default: module.GraphView })));
+const GitAudit = lazy(() => import('./components/GitAudit').then((module) => ({ default: module.GitAudit })));
+const DiagramEditor = lazy(() => import('./components/DiagramEditor').then((module) => ({ default: module.DiagramEditor })));
 
 export const App: React.FC = () => {
-  const [activeView, setActiveView] = useState<ViewMode>('vault');
+  const [activeView, setActiveView] = useState<ViewMode>('home');
   const [notes, setNotes] = useState<NoteMetadata[]>([]);
   const [activeFilename, setActiveFilename] = useState<string | null>('welcome.md');
   const [activeNote, setActiveNote] = useState<NoteFile | null>(null);
@@ -45,7 +55,7 @@ export const App: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  const [ollamaStatus, setOllamaStatus] = useState<{ available: boolean; error?: string; models: OllamaModel[] }>({
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus>({
     available: false,
     models: [],
   });
@@ -55,21 +65,17 @@ export const App: React.FC = () => {
   const loadVaultData = useCallback(async () => {
     try {
       const vaultsList = await fetchVaults();
-      const [vaultList, graph, status, log, ollama, memIndex] = await Promise.all([
+      const [vaultList, graph, status, log] = await Promise.all([
         fetchVault(),
         fetchGraph(),
         fetchGitStatus(),
         fetchGitLog(40),
-        fetchOllamaModels().catch(() => ({ available: false, models: [] })),
-        fetchMemoryIndex().catch(() => null),
       ]);
 
       setNotes(vaultList);
       setGraphData(graph);
       setGitStatus(status);
       setGitCommits(log);
-      setOllamaStatus(ollama);
-      setMemoryIndex(memIndex);
       if (vaultsList) setVaultsData(vaultsList);
 
       if ((!activeFilename || !vaultList.some((note) => note.filename === activeFilename)) && vaultList.length > 0) {
@@ -86,22 +92,17 @@ export const App: React.FC = () => {
     loadVaultData();
   }, []);
 
+  // Optional AI services never gate the workspace or basic note capture.
   useEffect(() => {
-    if (!searchTerm.trim()) {
-      fetchVault().then((vaultList) => setNotes(vaultList)).catch(() => {});
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const searchResults = await searchVaultApi(searchTerm);
-        setNotes(searchResults);
-      } catch (err) {
-        console.error('Full-text search error:', err);
-      }
-    }, 250);
+    let cancelled = false;
+    setOllamaStatus({ available: false, models: [] });
+    setMemoryIndex(null);
+    fetchOllamaModels().then(value => { if (!cancelled) setOllamaStatus(value); }).catch(() => {});
+    fetchMemoryIndex().then(value => { if (!cancelled) setMemoryIndex(value); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [vaultsData?.activeId]);
 
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
+  const librarySearch = useLibrarySearch(notes, searchTerm, vaultsData?.activeId);
 
   useEffect(() => {
     if (!activeFilename) return;
@@ -170,10 +171,11 @@ export const App: React.FC = () => {
   };
 
   const handleSaveNote = async (filename: string, payload: any) => {
-    await saveNote(filename, payload);
-    await loadVaultData();
-    const updatedNote = await fetchNote(filename);
-    setActiveNote(updatedNote);
+    const saved = await saveNote(filename, payload);
+    setActiveNote((current) => current?.filename === filename && current.raw === payload.expectedRaw
+      ? { ...current, ...payload, ...saved } : current);
+    void loadVaultData();
+    return saved;
   };
 
   const handleDeleteNote = async (filename: string) => {
@@ -223,7 +225,7 @@ export const App: React.FC = () => {
 
   const handleSaveDiagram = async (
     filename: string,
-    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string }
+    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string; expectedRaw: string }
   ) => {
     await handleSaveNote(filename, {
       ...payload,
@@ -267,6 +269,7 @@ export const App: React.FC = () => {
         activeView={activeView}
         setActiveView={setActiveView}
         notes={notes}
+        librarySearch={librarySearch}
         activeFilename={activeFilename}
         activeNote={activeNote}
         graphData={graphData}
@@ -298,6 +301,7 @@ interface PensieveShellProps {
   activeView: ViewMode;
   setActiveView: (view: ViewMode) => void;
   notes: NoteMetadata[];
+  librarySearch: ReturnType<typeof useLibrarySearch>;
   activeFilename: string | null;
   activeNote: NoteFile | null;
   graphData: { nodes: GraphNode[]; links: GraphLink[] };
@@ -316,11 +320,11 @@ interface PensieveShellProps {
   onQuickCreate: (type: VaultItemType) => Promise<void>;
   onSelectNote: (filename: string) => void;
   onSelectDiagram: (filename: string) => void;
-  onSaveNote: (filename: string, payload: any) => Promise<void>;
+  onSaveNote: (filename: string, payload: any) => Promise<{ raw: string; updatedAt: string }>;
   onDeleteNote: (filename: string) => Promise<void>;
   onSaveDiagram: (
     filename: string,
-    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string }
+    payload: { title?: string; type?: 'diagram'; tags?: string[]; content: string; expectedRaw: string }
   ) => Promise<void>;
   onUpdateTaskStatus: (filename: string, newStatus: string) => Promise<void>;
 }
@@ -329,6 +333,7 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
   activeView,
   setActiveView,
   notes,
+  librarySearch,
   activeFilename,
   activeNote,
   graphData,
@@ -353,6 +358,7 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
   onUpdateTaskStatus,
 }) => {
   const { loadSession } = useJarvis();
+  const [libraryOpen, setLibraryOpen] = useState(true);
 
   const handleSelectNote = (filename: string) => {
     const clean = filename.endsWith('.md') ? filename : `${filename}.md`;
@@ -365,7 +371,7 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-950 text-slate-100 relative">
+    <div className="pensieve-app h-screen w-screen flex flex-col overflow-hidden text-slate-100 relative">
       <Header
         gitStatus={gitStatus}
         vaultsData={vaultsData}
@@ -386,28 +392,33 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
         />
 
         <div className="flex-1 flex h-full overflow-hidden relative min-w-0">
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-slate-400 text-sm" role="status">Loading view…</div>}>
+          {activeView === 'home' && <JarvisHome notes={notes} onOpen={handleSelectNote} onBrowse={() => setActiveView('vault')}/>}
           {activeView === 'vault' && (
             <div className="flex-1 flex h-full overflow-hidden">
-              <VaultExplorer
-                notes={notes}
+              <button className="library-toggle" title={libraryOpen ? 'Hide library' : 'Show library'} aria-label={libraryOpen ? 'Hide library' : 'Show library'} onClick={() => setLibraryOpen(!libraryOpen)}><PanelLeft size={17}/></button>
+              {libraryOpen && <VaultExplorer
+                notes={librarySearch.items}
+                loading={librarySearch.loading}
+                error={librarySearch.error}
                 activeFilename={activeFilename}
                 onSelectNote={handleSelectNote}
                 onDeleteNote={onDeleteNote}
                 searchTerm={searchTerm}
                 setSearchTerm={setSearchTerm}
-              />
+              />}
               {activeNote?.type === 'diagram' ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-slate-500 space-y-3">
                   <div className="w-12 h-12 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-violet-400">
                     <span className="text-lg">🖼</span>
                   </div>
                   <p className="text-sm text-slate-300 font-medium">{activeNote.title}</p>
-                  <p className="text-xs text-slate-500">This vault file is a tldraw whiteboard.</p>
+                  <p className="text-xs text-slate-500">This item is a board.</p>
                   <button
                     onClick={() => setActiveView('whiteboard')}
                     className="px-3 py-1.5 bg-violet-600 hover:bg-violet-500 text-white rounded-lg text-xs font-semibold"
                   >
-                    Open in Whiteboards
+                    Open in Boards
                   </button>
                 </div>
               ) : activeNote ? (
@@ -419,7 +430,7 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
                 />
               ) : (
                 <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
-                  Select a note from the vault or click + Quick Create.
+                  Select an item from your library, or capture a thought with Jarvis.
                 </div>
               )}
             </div>
@@ -458,6 +469,8 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
           {activeView === 'git' && (
             <GitAudit commits={gitCommits} onRefresh={onRefresh} />
           )}
+
+          </Suspense>
 
           <JarvisOverlay />
         </div>

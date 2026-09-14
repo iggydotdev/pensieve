@@ -17,6 +17,8 @@ const indexerService_1 = require("./indexerService");
 const knowledgeService_1 = require("./knowledgeService");
 const jarvisService_1 = require("./jarvisService");
 const proposalService_1 = require("./proposalService");
+const embeddingService_1 = require("./embeddingService");
+const jarvisSettings_1 = require("./jarvisSettings");
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 3001;
 const allowedOrigins = [
@@ -185,6 +187,10 @@ app.patch('/api/vault/:filename/status', async (req, res) => {
     }
 });
 app.post('/api/vault/:filename', async (req, res) => {
+    if (typeof req.body?.expectedRaw !== 'string') {
+        res.status(428).json({ error: 'A saved version is required. Reopen the item before saving.' });
+        return;
+    }
     try {
         const result = await (0, vaultService_1.saveVaultNote)(req.params.filename, req.body);
         // Trigger incremental indexing after note modification
@@ -192,12 +198,12 @@ app.post('/api/vault/:filename', async (req, res) => {
         res.json({ success: true, ...result });
     }
     catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(err.code === 'SAVE_CONFLICT' ? 409 : 500).json({ error: err.message });
     }
 });
 app.delete('/api/vault/:filename', async (req, res) => {
     try {
-        const result = await (0, vaultService_1.deleteVaultNote)(req.params.filename);
+        const result = await (0, vaultService_1.deleteVaultNote)(req.params.filename, req.body?.expectedRaw);
         (0, indexerService_1.getIndexerService)().incrementalIndex().catch(() => { });
         res.json(result);
     }
@@ -506,10 +512,31 @@ app.post('/api/git/sync', async (req, res) => {
         res.status(500).json({ error: err.message });
     }
 });
+app.get('/api/agent/settings', async (_req, res) => {
+    try {
+        res.json(await (0, jarvisSettings_1.readJarvisSettings)());
+    }
+    catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+app.put('/api/agent/settings', async (req, res) => {
+    try {
+        res.json(await (0, jarvisSettings_1.writeJarvisSettings)(req.body));
+    }
+    catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
 app.get('/api/agent/models', async (req, res) => {
     try {
-        const status = await (0, agentService_1.fetchOllamaModels)();
-        res.json(status);
+        const embedder = (0, embeddingService_1.getEmbeddingService)();
+        if (req.query.refresh === '1')
+            embedder.resetAvailability();
+        const [status, embeddingAvailable] = await Promise.all([(0, agentService_1.fetchOllamaModels)(), embedder.isAvailable()]);
+        res.json({ ...status, embedding: { model: embedder.getModel(), available: embeddingAvailable } });
+        if (embeddingAvailable)
+            (0, indexerService_1.getIndexerService)().incrementalIndex().catch(console.warn);
     }
     catch (err) {
         res.status(500).json({ available: false, error: err.message, models: [] });
