@@ -20,6 +20,7 @@ import { JarvisHud } from './JarvisHud';
 
 export const JarvisOverlay: React.FC = () => {
   const {
+    settings,
     settingsOpen, openSettings, closeSettings,
     overlayOpen,
     closeOverlay,
@@ -54,7 +55,7 @@ export const JarvisOverlay: React.FC = () => {
     if (!overlayOpen) return;
     const previous = document.activeElement as HTMLElement | null;
     const dialog = document.querySelector<HTMLElement>('.jarvis-dialog');
-    dialog?.querySelector<HTMLElement>(settingsOpen ? '#jarvis-model' : '.capture-composer input')?.focus();
+    dialog?.querySelector<HTMLElement>(settingsOpen ? '#assistant-name' : '.capture-composer input')?.focus();
     const trap = (event: KeyboardEvent) => {
       if (event.key !== 'Tab' || !dialog) return;
       const items = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, a[href]')).filter((el) => el.getClientRects().length);
@@ -73,7 +74,7 @@ export const JarvisOverlay: React.FC = () => {
 
   return (
     <div className="jarvis-dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeOverlay(); }}>
-      <section role="dialog" aria-modal="true" aria-label="Jarvis" className="jarvis-dialog animate-jarvis-drop">
+      <section role="dialog" aria-modal="true" aria-label={settings.name} className="jarvis-dialog animate-jarvis-drop">
       <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <div className="p-1.5 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-600 text-white">
@@ -81,7 +82,7 @@ export const JarvisOverlay: React.FC = () => {
           </div>
           <div className="min-w-0">
             <div className="text-sm font-bold text-white flex items-center gap-2">
-              Jarvis
+              {settings.name}
               {sessionFilename && (
                 <span className="text-[11px] font-mono font-normal text-slate-500 truncate">{sessionFilename}</span>
               )}
@@ -93,7 +94,7 @@ export const JarvisOverlay: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button type="button" onClick={settingsOpen ? closeSettings : openSettings} aria-label={settingsOpen ? 'Back to conversation' : 'Jarvis settings'} aria-pressed={settingsOpen} className="p-1.5 text-slate-300 rounded-lg hover:bg-slate-800">
+          <button type="button" onClick={settingsOpen ? closeSettings : openSettings} aria-label={settingsOpen ? 'Back to conversation' : 'Assistant settings'} aria-pressed={settingsOpen} className="p-1.5 text-slate-300 rounded-lg hover:bg-slate-800">
             <Settings size={17}/>
           </button>
           <button
@@ -278,7 +279,7 @@ export const JarvisOverlay: React.FC = () => {
         {isSending && (
           <div className="flex gap-3 items-center text-xs text-violet-400 font-mono py-2">
             <Bot className="w-4 h-4 animate-bounce" />
-            Jarvis is reading the vault…
+            {settings.name} is reading the vault…
           </div>
         )}
         <div ref={endRef} />

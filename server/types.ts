@@ -201,6 +201,7 @@ export interface JarvisStageContext {
 }
 
 export interface ChatMessage {
+  assistantName?: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp?: string;

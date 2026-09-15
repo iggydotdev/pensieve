@@ -1,3 +1,4 @@
+import type { JarvisSettings, JarvisSettingsUpdate } from '../api';
 import React, { createContext, useContext, RefObject } from 'react';
 import {
   ChatMessage,
@@ -14,10 +15,10 @@ export interface JarvisContextValue {
   settingsOpen: boolean;
   openSettings: () => void;
   closeSettings: () => void;
-  settings: { model: string; instructions: string };
+  settings: JarvisSettings;
   settingsLoading: boolean;
   settingsError: string;
-  saveSettings: (settings: { model: string; instructions: string }) => Promise<void>;
+  saveSettings: (settings: JarvisSettingsUpdate) => Promise<void>;
   refreshModels: () => Promise<void>;
   capturedNote: { filename: string; title: string; raw: string } | null;
   undoCapture: () => Promise<void>;

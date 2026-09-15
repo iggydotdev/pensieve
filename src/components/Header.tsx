@@ -24,7 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   onRefresh,
   onQuickCreate,
 }) => {
-  const { focusAsk, pendingProposals, openSettings } = useJarvis();
+  const { focusAsk, pendingProposals, openSettings, settings } = useJarvis();
   const [isCheckpointing, setIsCheckpointing] = useState(false);
   const [checkpointMsg, setCheckpointMsg] = useState('');
   const [showCommitModal, setShowCommitModal] = useState(false);
@@ -127,11 +127,11 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </details>
       </div>
-      <button className="header-jarvis" onClick={focusAsk}><Sparkles size={16}/><span>Call Jarvis</span><kbd>⌘ K</kbd>
+      <button className="header-jarvis" onClick={focusAsk}><Sparkles size={16}/><span>Call {settings.name}</span><kbd>⌘ K</kbd>
         {pendingProposals.length > 0 && <span className="pending-dot" title="Changes ready to review"/>}
       </button>
       <div className="header-actions">
-        <button onClick={openSettings} aria-label="Jarvis settings" title="Jarvis settings"><Settings size={17}/></button>
+        <button onClick={openSettings} aria-label="Assistant settings" title="Assistant settings"><Settings size={17}/></button>
         <details className="header-menu"><summary><span className={modifiedCount ? 'status-dot changed' : 'status-dot'}/><span>{modifiedCount ? 'Changes' : 'Saved locally'}</span><ChevronDown size={13}/></summary>
           <div className="menu-panel right">
             <p>{gitStatus?.currentBranch || 'No branch'} · {modifiedCount ? modifiedCount + ' changes' : 'Up to date'}</p>

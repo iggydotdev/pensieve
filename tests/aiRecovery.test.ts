@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fetchOllamaModels } from '../server/agentService';
 import { EmbeddingService, getEmbeddingService } from '../server/embeddingService';
 import { IndexerService } from '../server/indexerService';
+import { writeJarvisSettings, defaultJarvisSettings } from '../server/jarvisSettings';
 import { initGitRepo, getGit } from '../server/gitService';
 
 afterEach(() => vi.restoreAllMocks());
@@ -68,5 +69,26 @@ Remember the launch plan.`);
     const recovered = await indexer.incrementalIndex();
     expect(recovered.repositoryCommit).toBe(original.repositoryCommit);
     expect(embedder.getCachedEmbeddings().length).toBeGreaterThan(0);
+  } finally { await fs.remove(vault); }
+});
+
+it('rebuilds every document with the newly selected embedding model', async () => {
+  const vault = await fs.mkdtemp(path.join(os.tmpdir(), 'pensieve-rebuild-'));
+  try {
+    await initGitRepo(vault);
+    await fs.writeFile(path.join(vault, 'thought.md'), '# Thought\nRemember this plan.');
+    const indexer = new IndexerService(vault);
+    vi.mocked(fetch).mockRejectedValue(new Error('Offline'));
+    await indexer.fullIndex();
+    await writeJarvisSettings({ ...defaultJarvisSettings, embeddingModel: 'new-embed' }, vault);
+    vi.mocked(fetch).mockImplementation(async url => response(String(url).endsWith('/api/tags')
+      ? { models: [{ name: 'new-embed:latest' }] } : { embeddings: [[0.1, 0.2, 0.3]] }));
+    await indexer.rebuildEmbeddings();
+    const embedder = getEmbeddingService(vault);
+    expect(embedder.getModel()).toBe('new-embed');
+    expect(embedder.getCachedEmbeddings().length).toBeGreaterThan(0);
+    const requests = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/embed'));
+    expect(requests.length).toBeGreaterThan(0);
+    expect(JSON.parse(requests.at(-1)![1]!.body as string).model).toBe('new-embed');
   } finally { await fs.remove(vault); }
 });

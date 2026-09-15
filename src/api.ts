@@ -410,16 +410,37 @@ export async function sendAgentChatMessage(payload: {
   return res.json();
 }
 
-export interface JarvisSettings { model: string; instructions: string }
+export type ChatProvider = 'ollama' | 'copilot' | 'openai' | 'anthropic';
+export interface JarvisSettings {
+  model: string; instructions: string; name: string; provider: ChatProvider; embeddingModel: string;
+  credentials?: Partial<Record<ChatProvider, boolean>>;
+}
+export type JarvisSettingsUpdate = JarvisSettings & { apiKey?: string; clearKey?: boolean; rebuildEmbeddings?: boolean };
+export const defaultAssistantSettings: JarvisSettings = { model: '', instructions: '', name: 'Jarvis', provider: 'ollama', embeddingModel: 'nomic-embed-text' };
 export async function fetchJarvisSettings(): Promise<JarvisSettings> {
   const res = await fetch(API_BASE + '/agent/settings');
   if (!res.ok) throw new Error('Could not load Jarvis settings.');
   return res.json();
 }
-export async function saveJarvisSettings(settings: JarvisSettings): Promise<JarvisSettings> {
+export async function saveJarvisSettings(settings: JarvisSettingsUpdate): Promise<JarvisSettings> {
   const res = await fetch(API_BASE + '/agent/settings', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
   });
   if (!res.ok) throw new Error((await res.json()).error || 'Could not save Jarvis settings.');
+  return res.json();
+}
+
+export async function discoverProviderModels(provider: ChatProvider, apiKey?: string): Promise<Array<{ id: string; name: string }>> {
+  const res = await fetch(API_BASE + '/agent/provider-models', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, apiKey }),
+    signal: AbortSignal.timeout(65000),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Could not discover models.');
+  return data.models;
+}
+export async function embeddingRebuild(retry = false): Promise<{ state: string; error?: string }> {
+  const res = await fetch(API_BASE + '/agent/embedding-rebuild', { method: retry ? 'POST' : 'GET' });
+  if (!res.ok) throw new Error('Could not check embedding rebuild.');
   return res.json();
 }

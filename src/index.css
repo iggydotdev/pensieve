@@ -442,3 +442,5 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .settings-connection, .settings-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .settings-actions { justify-content: flex-end; margin-top: 12px; }
 .jarvis-settings [role=alert] { color: #fda4af; }
+
+.jarvis-settings input:not([type=checkbox]) { width: 100%; background: #151925; color: #ececf3; border: 1px solid #34394b; border-radius: 8px; padding: 10px; }

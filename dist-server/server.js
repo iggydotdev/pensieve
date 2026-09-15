@@ -18,6 +18,8 @@ const knowledgeService_1 = require("./knowledgeService");
 const jarvisService_1 = require("./jarvisService");
 const proposalService_1 = require("./proposalService");
 const embeddingService_1 = require("./embeddingService");
+const embeddingRebuild_1 = require("./embeddingRebuild");
+const chatProviders_1 = require("./chatProviders");
 const jarvisSettings_1 = require("./jarvisSettings");
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 3001;
@@ -514,7 +516,7 @@ app.post('/api/git/sync', async (req, res) => {
 });
 app.get('/api/agent/settings', async (_req, res) => {
     try {
-        res.json(await (0, jarvisSettings_1.readJarvisSettings)());
+        res.json(await (0, jarvisSettings_1.publicJarvisSettings)());
     }
     catch (err) {
         res.status(500).json({ error: err.message });
@@ -522,11 +524,53 @@ app.get('/api/agent/settings', async (_req, res) => {
 });
 app.put('/api/agent/settings', async (req, res) => {
     try {
-        res.json(await (0, jarvisSettings_1.writeJarvisSettings)(req.body));
+        const vault = (0, gitService_1.getVaultPath)();
+        await (0, embeddingRebuild_1.withAssistantSettingsUpdate)(vault, async () => {
+            const old = await (0, jarvisSettings_1.readJarvisSettings)(vault);
+            const next = (0, jarvisSettings_1.validateJarvisSettings)(req.body);
+            const changed = old.embeddingModel !== next.embeddingModel;
+            if (changed && (0, embeddingRebuild_1.embeddingRebuildStatus)(vault).state === 'running') {
+                res.status(409).json({ error: 'Wait for the current embedding rebuild to finish.' });
+                return;
+            }
+            if (changed && req.body.rebuildEmbeddings !== true) {
+                res.status(409).json({ error: 'Changing embedding models requires a rebuild.' });
+                return;
+            }
+            if (changed) {
+                const discovery = await (0, agentService_1.fetchOllamaModels)();
+                if (!discovery.embeddingModels.some(model => model.name === next.embeddingModel)) {
+                    res.status(400).json({ error: 'Select an installed, embedding-capable Ollama model.' });
+                    return;
+                }
+            }
+            await (0, jarvisSettings_1.writeJarvisSettings)(req.body, vault);
+            if (changed)
+                (0, embeddingRebuild_1.startEmbeddingRebuild)(vault);
+            res.json(await (0, jarvisSettings_1.publicJarvisSettings)(vault));
+        });
     }
     catch (err) {
         res.status(400).json({ error: err.message });
     }
+});
+app.post('/api/agent/provider-models', async (req, res) => {
+    if (!['ollama', 'copilot', 'openai', 'anthropic'].includes(req.body?.provider) ||
+        (req.body.apiKey !== undefined && (typeof req.body.apiKey !== 'string' || req.body.apiKey.length > 4096))) {
+        res.status(400).json({ error: 'Invalid provider or credential.' });
+        return;
+    }
+    try {
+        res.json({ models: await (0, chatProviders_1.listProviderModels)(req.body.provider, req.body.apiKey) });
+    }
+    catch (err) {
+        res.status(400).json({ error: err.message });
+    }
+});
+app.get('/api/agent/embedding-rebuild', (_req, res) => { res.json((0, embeddingRebuild_1.embeddingRebuildStatus)((0, gitService_1.getVaultPath)())); });
+app.post('/api/agent/embedding-rebuild', (_req, res) => {
+    (0, embeddingRebuild_1.startEmbeddingRebuild)((0, gitService_1.getVaultPath)());
+    res.status(202).json((0, embeddingRebuild_1.embeddingRebuildStatus)((0, gitService_1.getVaultPath)()));
 });
 app.get('/api/agent/models', async (req, res) => {
     try {

@@ -17,6 +17,7 @@ import { getJarvisService } from './jarvisService';
 import { getProposalService } from './proposalService';
 import { ChatMessage, MemoryIndex, MemoryIndexStats, KnowledgeSource, JarvisProposal, ContradictionResult, JarvisStageContext } from './types';
 
+import { generateReply } from './chatProviders';
 import { readJarvisSettings } from './jarvisSettings';
 
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
@@ -24,33 +25,7 @@ const memoryIndexPath = () => path.join(vaultStateDir(getVaultDir()), 'memory_in
 
 export type { ChatMessage, MemoryIndex, MemoryIndexStats };
 
-export async function fetchOllamaModels() {
-  try {
-    const signal = AbortSignal.timeout(5000);
-    const res = await fetch(`${OLLAMA_BASE_URL}/api/tags`, { signal });
-    if (!res.ok) throw new Error('Model discovery failed');
-    const data = await res.json();
-    const inspected = await Promise.all((data.models || []).map(async (model: any) => {
-      try {
-        const details = await fetch(`${OLLAMA_BASE_URL}/api/show`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: model.name }), signal,
-        });
-        if (!details.ok) return null;
-        const info = await details.json();
-        return { name: model.name, size: model.size, modified_at: model.modified_at,
-          capabilities: Array.isArray(info.capabilities) ? info.capabilities as string[] : [] };
-      } catch { return null; }
-    }));
-    return { available: true,
-      models: inspected.filter((model): model is NonNullable<typeof model> => !!model && model.capabilities.includes('completion')),
-      embeddingModels: inspected.filter((model): model is NonNullable<typeof model> => !!model && model.capabilities.includes('embedding')),
-    };
-  } catch {
-    return { available: false, error: 'Ollama is offline or model discovery timed out.', models: [], embeddingModels: [] };
-  }
-}
-
+export { fetchOllamaModels } from './ollamaDiscovery';
 // Relevant Note RAG Search Engine — uses the in-memory vault index (no per-query disk scan)
 export async function searchRelevantVaultNotes(query: string, limit = 4) {
   const allFiles = await loadVaultIndex();
@@ -189,7 +164,7 @@ export async function sendOllamaChatMessage(payload: {
   const jarvisService = getJarvisService();
   const proposalService = getProposalService();
 
-  const knowledgeRes = await knowledgeService.query(lastUserMsg).catch(() => null);
+  const knowledgeRes = await knowledgeService.query(lastUserMsg, undefined, false).catch(() => null);
   const commitHash = await getLatestCommitHash();
   const sources: KnowledgeSource[] = knowledgeRes?.sources || [];
 
@@ -229,39 +204,15 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
 `;
 
   const settings = await readJarvisSettings();
-  const discovery = await fetchOllamaModels();
-  const requestedModel = payload.model && payload.model !== 'jarvis' ? payload.model : settings.model;
-  const chatModel = requestedModel || discovery.models[0]?.name;
-  if (discovery.available && !discovery.models.some(model => model.name === chatModel)) {
-    throw new Error('Choose an available chat model in Jarvis settings. Embedding models cannot generate replies.');
-  }
   const systemMessage: ChatMessage = {
     role: 'system',
-    content: `${payload.systemPersona || memoryIndex.systemPersona}\n\n${settings.instructions ? 'User preferences:\n' + settings.instructions + '\n\n' : ''}${memoryContext}`,
+    content: `${(payload.systemPersona || memoryIndex.systemPersona).replaceAll('Jarvis', settings.name)}\n\n${settings.instructions ? 'User preferences:\n' + settings.instructions + '\n\n' : ''}${memoryContext}`,
   };
 
   const formattedMessages = [systemMessage, ...payload.messages];
 
   try {
-    const res = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
-      signal: AbortSignal.timeout(60000),
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: chatModel || payload.model,
-        messages: formattedMessages.map(m => ({ role: m.role, content: m.content })),
-        stream: false,
-      }),
-    });
-
-    let replyText = '';
-    if (res.ok) {
-      const data = await res.json();
-      replyText = data.message?.content || 'No response from model';
-    } else {
-      // Fallback synthesis if Ollama is offline/error
-      replyText = knowledgeRes?.answer || `Jarvis grounded answer based on Git commit \`${commitHash.slice(0, 7)}\`.`;
-    }
+    let replyText = await generateReply(settings, formattedMessages);
 
     // Process structured actions (tasks or proposal actions)
     const structuredActions = parsePensieveActions(replyText);
@@ -277,7 +228,7 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
           status: action.status || 'todo',
           priority: action.priority || 'medium',
           tags: ['task', 'ai-generated'],
-          content: `# Task: ${action.title}\n\nCreated by Jarvis from structured action block.`,
+          content: `# Task: ${action.title}\n\nCreated by ${settings.name} from structured action block.`,
         }, { createOnly: true });
         created.push(taskFilename);
       } else if (action.action === 'propose_change' && action.proposedContent) {
@@ -285,7 +236,7 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
         if (!targetFilename) continue;
         const prop = await proposalService.createProposal({
           title: action.title || `Update ${targetFilename}`,
-          reason: action.reason || 'Jarvis proposed modification',
+          reason: action.reason || settings.name + ' proposed modification',
           actionType: 'modify_document',
           targetFilename,
           proposedContent: action.proposedContent,
@@ -303,6 +254,7 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
     }
 
     const assistantMessage: ChatMessage = {
+      assistantName: settings.name,
       role: 'assistant',
       content: replyText,
       timestamp: new Date().toISOString(),
@@ -325,11 +277,13 @@ ${memoryIndex.activeTasks.map(t => `  * [${t.status.toUpperCase()}] [[${t.filena
       contradictions: relevantContradictions,
     };
   } catch (err: any) {
-    console.error('Jarvis Chat Error:', err);
+    if (settings.provider !== 'ollama') throw new Error(err.message || 'The selected provider could not respond.');
+    console.warn('Assistant reply unavailable; using local retrieval.');
     // Offline fallback response with knowledge sources
     const fallbackMessage: ChatMessage = {
+      assistantName: settings.name,
       role: 'assistant',
-      content: knowledgeRes?.answer || `Jarvis knowledge synthesis for "${lastUserMsg}".`,
+      content: knowledgeRes?.answer || `${settings.name} knowledge synthesis for "${lastUserMsg}".`,
       timestamp: new Date().toISOString(),
       sources: sources.slice(0, 6),
       contradictions: relevantContradictions,
@@ -354,6 +308,7 @@ export async function saveChatToVault(
   messages: ChatMessage[] = [],
   model: string = 'jarvis'
 ) {
+  const assistantName = (await readJarvisSettings()).name;
   const VAULT_DIR = getVaultDir();
   await fs.mkdirp(VAULT_DIR);
 
@@ -363,15 +318,17 @@ export async function saveChatToVault(
 
   const filePath = safeVaultPath(VAULT_DIR, cleanFilename);
 
+  const previous = await fs.pathExists(filePath) ? matter(await fs.readFile(filePath, 'utf8')).data : {};
+  const sessionName = previous.assistantName || (filename ? 'Jarvis' : assistantName);
   const fullText = messages.map(m => m.content).join('\n');
   const wikiLinks = extractWikiLinks(fullText);
 
-  let markdownBody = `# Jarvis Session: ${cleanFilename.replace(/\.md$/, '')}\n\n`;
+  let markdownBody = `# ${sessionName} Session: ${cleanFilename.replace(/\.md$/, '')}\n\n`;
   messages.forEach(m => {
     if (m.role === 'user') {
       markdownBody += `### 👤 User\n${m.content}\n\n`;
     } else if (m.role === 'assistant') {
-      markdownBody += `### 🧠 Jarvis (${model})\n${m.content}\n\n`;
+      markdownBody += `### 🧠 ${m.assistantName || sessionName} (${model})\n${m.content}\n\n`;
     }
   });
 
@@ -382,11 +339,12 @@ export async function saveChatToVault(
   const shortTitle = firstUserMsg.slice(0, 40).replace(/\n/g, ' ');
 
   const frontmatter = {
-    title: `Jarvis: ${shortTitle}`,
+    title: previous.title || `${assistantName}: ${shortTitle}`,
+    assistantName: sessionName,
     type: 'chat',
     status: 'active',
     model,
-    createdAt: new Date().toISOString(),
+    createdAt: previous.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     tags: ['chat', 'jarvis', 'ai'],
     keywords: ['jarvis', 'knowledge', 'session'],

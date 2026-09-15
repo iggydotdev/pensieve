@@ -31,7 +31,7 @@ export class KnowledgeService {
    * @param queryText - The user's natural language query
    * @param model - Ollama model to use for answer generation (respects user selection)
    */
-  public async query(queryText: string, model?: string): Promise<KnowledgeResponse> {
+  public async query(queryText: string, model?: string, synthesize = true): Promise<KnowledgeResponse> {
     const cleanQuery = queryText.trim();
     const commitHash = await getLatestCommitHash(this.indexer.getVaultPath());
     const ollamaModel = model || DEFAULT_MODEL;
@@ -208,7 +208,9 @@ export class KnowledgeService {
       .join('\n\n');
 
     try {
+      if (!synthesize) throw new Error('Retrieval only');
       const ollamaRes = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
+        signal: AbortSignal.timeout(60000),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

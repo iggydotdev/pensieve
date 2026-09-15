@@ -48,6 +48,7 @@
     }
   },
   "dependencies": {
+    "@github/copilot-sdk": "^1.0.13",
     "@hello-pangea/dnd": "^18.0.1",
     "chalk": "^5.4.1",
     "chokidar": "^4.0.3",

@@ -17,6 +17,8 @@ exports.getEmbeddingService = getEmbeddingService;
  */
 const fs_extra_1 = __importDefault(require("fs-extra"));
 const path_1 = __importDefault(require("path"));
+const node_crypto_1 = require("node:crypto");
+const jarvisSettings_1 = require("./jarvisSettings");
 const gitService_1 = require("./gitService");
 const vaultStorage_1 = require("./vaultStorage");
 const OLLAMA_BASE_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
@@ -53,7 +55,7 @@ class EmbeddingService {
     cachePath;
     constructor(model, vaultPath = (0, gitService_1.getVaultPath)()) {
         this.model = model || DEFAULT_EMBED_MODEL;
-        this.cachePath = path_1.default.join((0, vaultStorage_1.vaultStateDir)(vaultPath), 'embeddings_cache.json');
+        this.cachePath = path_1.default.join((0, vaultStorage_1.vaultStateDir)(vaultPath), 'embeddings-' + (0, node_crypto_1.createHash)('sha256').update(this.model).digest('hex').slice(0, 16) + '.json');
     }
     /**
      * Check if Ollama embedding model is available.
@@ -220,6 +222,7 @@ class EmbeddingService {
             console.warn('[EmbeddingService] Failed to save cache:', e);
         }
     }
+    async clearCache() { this.cache.clear(); await this.saveCache('rebuilding'); }
     getCachedEmbeddings() {
         return Array.from(this.cache.values());
     }
@@ -227,10 +230,12 @@ class EmbeddingService {
 exports.EmbeddingService = EmbeddingService;
 const instances = new Map();
 function getEmbeddingService(vaultPath = (0, gitService_1.getVaultPath)()) {
-    let instance = instances.get(vaultPath);
+    const model = (0, jarvisSettings_1.configuredEmbeddingModel)(vaultPath);
+    const key = vaultPath + '\0' + model;
+    let instance = instances.get(key);
     if (!instance) {
-        instance = new EmbeddingService(undefined, vaultPath);
-        instances.set(vaultPath, instance);
+        instance = new EmbeddingService(model, vaultPath);
+        instances.set(key, instance);
     }
     return instance;
 }

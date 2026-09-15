@@ -199,6 +199,7 @@ export interface JarvisStageContext {
 }
 
 export interface ChatMessage {
+  assistantName?: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp?: string;
@@ -228,6 +229,7 @@ export interface MemoryIndex {
 export interface OllamaStatus {
   available: boolean; error?: string; models: OllamaModel[];
   embedding?: { model: string; available: boolean };
+  embeddingModels?: OllamaModel[];
 }
 export interface OllamaModel {
   name: string;

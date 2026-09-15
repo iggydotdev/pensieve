@@ -56,8 +56,9 @@ try {
   assert.ok(asset);
   assert.equal((await fetch(new URL(asset, base))).status, 200);
   const initial = await api('vaults');
-  const preferences = { model: 'local-model', instructions: 'Keep replies concise.' };
-  assert.deepEqual(await api('agent/settings'), { model: '', instructions: '' });
+  const settingsDefaults = { name: 'Jarvis', provider: 'ollama', embeddingModel: 'nomic-embed-text', credentials: { openai: false, anthropic: false, copilot: false } };
+  const preferences = { ...settingsDefaults, model: 'local-model', instructions: 'Keep replies concise.' };
+  assert.deepEqual(await api('agent/settings'), { ...settingsDefaults, model: '', instructions: '' });
   await api('agent/settings', 'PUT', preferences);
   assert.deepEqual(await api('agent/settings'), preferences);
   await api('agent/settings', 'PUT', { model: null, instructions: '' }, 400);
@@ -77,7 +78,7 @@ try {
   assert.equal((await api('vault/task.md')).content.trim(), 'Newer work');
   await api('index/full', 'POST', {});
   const other = (await api('vaults', 'POST', { name: 'Second', path: path.join(fixture, 'other') })).vault;
-  assert.deepEqual(await api('agent/settings'), { model: '', instructions: '' });
+  assert.deepEqual(await api('agent/settings'), { ...settingsDefaults, model: '', instructions: '' });
   await api('vault/b.md', 'PUT', { title: 'Beta', content: 'Beta' }, 201);
   await api('index/full', 'POST', {});
   assert.deepEqual((await api('documents')).map((d) => d.id), ['b.md']);

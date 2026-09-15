@@ -30,7 +30,7 @@ class KnowledgeService {
      * @param queryText - The user's natural language query
      * @param model - Ollama model to use for answer generation (respects user selection)
      */
-    async query(queryText, model) {
+    async query(queryText, model, synthesize = true) {
         const cleanQuery = queryText.trim();
         const commitHash = await (0, gitService_2.getLatestCommitHash)(this.indexer.getVaultPath());
         const ollamaModel = model || DEFAULT_MODEL;
@@ -188,7 +188,10 @@ class KnowledgeService {
             .map((s, idx) => `[Source ${idx + 1}: ${s.title} (Commit: ${s.commitHash.slice(0, 7)}, via ${s.type})]\\n${s.contentPreview}`)
             .join('\n\n');
         try {
+            if (!synthesize)
+                throw new Error('Retrieval only');
             const ollamaRes = await fetch(`${OLLAMA_BASE_URL}/api/chat`, {
+                signal: AbortSignal.timeout(60000),
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

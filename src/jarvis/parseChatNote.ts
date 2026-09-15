@@ -29,7 +29,7 @@ export function parseChatMessages(content: string): ChatMessage[] {
       flush();
       currentRole = 'user';
       currentText = '';
-    } else if (line.startsWith('### 🧠 Jarvis') || line.startsWith('### 🧠 Pensieve Agent')) {
+    } else if (line.startsWith('### 🧠 ')) {
       flush();
       currentRole = 'assistant';
       currentText = '';

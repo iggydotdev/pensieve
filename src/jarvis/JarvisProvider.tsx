@@ -6,7 +6,7 @@ import {
   fetchJarvisInsights,
   fetchJarvisProposals,
   fetchNote,
-  fetchJarvisSettings,
+  fetchJarvisSettings, defaultAssistantSettings, JarvisSettingsUpdate,
   saveJarvisSettings,
   fetchOllamaModels,
   rejectJarvisProposal,
@@ -52,7 +52,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
   const [ollamaStatus, setOllamaStatus] = useState(initialOllamaStatus);
   useEffect(() => setOllamaStatus(initialOllamaStatus), [initialOllamaStatus]);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settings, setSettings] = useState({ model: '', instructions: '' });
+  const [settings, setSettings] = useState(defaultAssistantSettings);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsError, setSettingsError] = useState('');
   useEffect(() => {
@@ -63,7 +63,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       .finally(() => { if (!cancelled) setSettingsLoading(false); });
     return () => { cancelled = true; };
   }, []);
-  const saveSettings = useCallback(async (value: { model: string; instructions: string }) => {
+  const saveSettings = useCallback(async (value: JarvisSettingsUpdate) => {
     const saved = await saveJarvisSettings(value);
     setSettings(saved);
     setSelectedModel(saved.model);
@@ -146,7 +146,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       setOverlayOpen(true);
 
       try {
-        const capture = parseNoteCapture(textToSend);
+        const capture = parseNoteCapture(textToSend, settings.name);
         if (capture) {
           const filename = 'note-' + crypto.randomUUID() + '.md';
           await createNote(filename, { ...capture, type: 'note', status: 'active' });
@@ -174,11 +174,11 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
           }
           await refreshMeta();
         } else {
-          flash(res.error || 'Jarvis failed to respond');
+          flash(res.error || settings.name + ' could not respond');
         }
       } catch (err: any) {
         setDraft(textToSend);
-        flash(err.message || 'Jarvis failed to respond');
+        flash(err.message || settings.name + ' could not respond');
       } finally {
         setIsSending(false);
       }
@@ -188,6 +188,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       isSending,
       messages,
       selectedModel,
+      settings,
       ollamaStatus,
       sessionFilename,
       activeFilename,
@@ -335,6 +336,7 @@ export const JarvisProvider: React.FC<JarvisProviderProps> = ({
       sessionFilename,
       chatNotes,
       selectedModel,
+      settings,
       ollamaStatus,
       memoryIndex,
       isSending,

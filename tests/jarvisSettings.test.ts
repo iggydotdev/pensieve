@@ -2,19 +2,19 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
-import { readJarvisSettings, writeJarvisSettings } from '../server/jarvisSettings';
+import { readJarvisSettings, writeJarvisSettings, defaultJarvisSettings } from '../server/jarvisSettings';
 
 describe('Jarvis settings', () => {
   it('persists preferences independently for each vault and supports resetting', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pensieve-settings-'));
     try {
       const a = path.join(root, 'a'), b = path.join(root, 'b');
-      expect(await readJarvisSettings(a)).toEqual({ model: '', instructions: '' });
+      expect(await readJarvisSettings(a)).toEqual({ ...defaultJarvisSettings, model: '', instructions: '' });
       await writeJarvisSettings({ model: ' local-model ', instructions: ' Be concise. ' }, a);
-      expect(await readJarvisSettings(a)).toEqual({ model: 'local-model', instructions: 'Be concise.' });
-      expect(await readJarvisSettings(b)).toEqual({ model: '', instructions: '' });
+      expect(await readJarvisSettings(a)).toEqual({ ...defaultJarvisSettings, model: 'local-model', instructions: 'Be concise.' });
+      expect(await readJarvisSettings(b)).toEqual({ ...defaultJarvisSettings, model: '', instructions: '' });
       await writeJarvisSettings({ model: '', instructions: '' }, a);
-      expect(await readJarvisSettings(a)).toEqual({ model: '', instructions: '' });
+      expect(await readJarvisSettings(a)).toEqual({ ...defaultJarvisSettings, model: '', instructions: '' });
     } finally { await fs.remove(root); }
   });
   it('rejects invalid settings without replacing saved preferences', async () => {

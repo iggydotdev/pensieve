@@ -6,14 +6,14 @@ import { useJarvis } from '../jarvis/JarvisContext';
 export function JarvisHome({ notes, onOpen, onBrowse }: {
   notes: NoteMetadata[]; onOpen: (file: string) => void; onBrowse: () => void;
 }) {
-  const { setDraft, focusAsk, pendingProposals } = useJarvis();
+  const { setDraft, focusAsk, pendingProposals, settings } = useJarvis();
   const recent = [...notes].sort((a,b) =>
     new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()).slice(0,5);
   return <main className="jarvis-home">
     <div className="home-content">
       <div className="home-eyebrow"><span /> YOUR SPACE TO THINK</div>
       <h1>A little less on your mind.</h1>
-      <p className="home-intro">Tell Jarvis. Keep the thought. Come back to it when you need it.</p>
+      <p className="home-intro">Tell {settings.name}. Keep the thought. Come back to it when you need it.</p>
       <JarvisHud hero />
       <div className="suggestions">
         {[
@@ -36,7 +36,7 @@ export function JarvisHome({ notes, onOpen, onBrowse }: {
       {pendingProposals.length > 0 && <button className="review-nudge" onClick={focusAsk}>
         {pendingProposals.length} suggested change{pendingProposals.length === 1 ? '' : 's'} ready to review <ArrowUpRight size={14}/>
       </button>}
-      <footer className="home-footer">Your ideas, in your hands.<span>Ctrl / ⌘ K to call Jarvis from anywhere</span></footer>
+      <footer className="home-footer">Your ideas, in your hands.<span>Ctrl / ⌘ K to call {settings.name} from anywhere</span></footer>
     </div>
   </main>;
 }

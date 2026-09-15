@@ -85,6 +85,18 @@ class IndexerService {
         console.log(`[IndexerService] Full index completed: ${this.documents.size} documents anchored to ${commitHash}.`);
         return newState;
     }
+    async rebuildEmbeddings() {
+        const embedder = (0, embeddingService_1.getEmbeddingService)(this.vaultPath);
+        embedder.resetAvailability();
+        if (!await embedder.isAvailable())
+            throw new Error('Embedding model is unavailable. Start Ollama and install the selected model, then retry.');
+        const docs = await this.getAllDocuments();
+        await embedder.clearCache();
+        const chunks = docs.flatMap(doc => (0, markdownParser_1.chunkDocument)(doc).map(chunk => ({ id: chunk.id, documentId: chunk.documentId, content: chunk.content })));
+        const result = await embedder.embedChunks(chunks, await (0, gitService_1.getLatestCommitHash)(this.vaultPath));
+        if (result.length !== chunks.length)
+            throw new Error('Some embeddings could not be generated. Retry the rebuild.');
+    }
     async incrementalIndex() {
         console.log('[IndexerService] Running incremental index check...');
         const currentCommit = await (0, gitService_1.getLatestCommitHash)(this.vaultPath);

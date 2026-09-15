@@ -9,6 +9,8 @@
  */
 import fs from 'fs-extra';
 import path from 'path';
+import { createHash } from 'node:crypto';
+import { configuredEmbeddingModel } from './jarvisSettings';
 import { getVaultPath } from './gitService';
 import { vaultStateDir } from './vaultStorage';
 
@@ -63,7 +65,7 @@ export class EmbeddingService {
   private cachePath: string;
   constructor(model?: string, vaultPath = getVaultPath()) {
     this.model = model || DEFAULT_EMBED_MODEL;
-    this.cachePath = path.join(vaultStateDir(vaultPath), 'embeddings_cache.json');
+    this.cachePath = path.join(vaultStateDir(vaultPath), 'embeddings-' + createHash('sha256').update(this.model).digest('hex').slice(0, 16) + '.json');
   }
 
   /**
@@ -243,6 +245,8 @@ export class EmbeddingService {
     }
   }
 
+  public async clearCache() { this.cache.clear(); await this.saveCache('rebuilding'); }
+
   public getCachedEmbeddings(): ChunkEmbedding[] {
     return Array.from(this.cache.values());
   }
@@ -250,7 +254,9 @@ export class EmbeddingService {
 
 const instances = new Map<string, EmbeddingService>();
 export function getEmbeddingService(vaultPath = getVaultPath()): EmbeddingService {
-  let instance = instances.get(vaultPath);
-  if (!instance) { instance = new EmbeddingService(undefined, vaultPath); instances.set(vaultPath, instance); }
+  const model = configuredEmbeddingModel(vaultPath);
+  const key = vaultPath + '\0' + model;
+  let instance = instances.get(key);
+  if (!instance) { instance = new EmbeddingService(model, vaultPath); instances.set(key, instance); }
   return instance;
 }

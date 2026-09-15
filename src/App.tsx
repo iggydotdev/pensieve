@@ -357,7 +357,7 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
   onSaveDiagram,
   onUpdateTaskStatus,
 }) => {
-  const { loadSession } = useJarvis();
+  const { loadSession, settings } = useJarvis();
   const [libraryOpen, setLibraryOpen] = useState(true);
 
   const handleSelectNote = (filename: string) => {
@@ -430,7 +430,7 @@ const PensieveShell: React.FC<PensieveShellProps> = ({
                 />
               ) : (
                 <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
-                  Select an item from your library, or capture a thought with Jarvis.
+                  Select an item from your library, or capture a thought with {settings.name}.
                 </div>
               )}
             </div>

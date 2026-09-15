@@ -50,14 +50,14 @@ You can also capture with `/note Your thought here`. Explicit note capture works
 
 ### Turning on AI help
 
-AI replies use [Ollama](https://ollama.com), a separate application that runs models. Pensieve expects it on the same computer by default.
+AI replies can use **Ollama**, **GitHub Copilot**, **OpenAI**, or **Anthropic**. Ollama is the default local option; the other providers receive the conversation and retrieved note excerpts. Embeddings still run locally through Ollama.
 
 Ask the person helping with setup to:
 
 1. Install and start Ollama.
 2. Install a model capable of generating chat replies.
 3. Optionally install `nomic-embed-text` for searching by meaning.
-4. Open the **Jarvis settings** gear, choose a chat model, and select **Save settings**.
+4. Open the **Assistant settings** gear, choose a chat model, and select **Save settings**.
 
 There are two different model jobs:
 
@@ -68,9 +68,26 @@ There are two different model jobs:
 
 The chat picker excludes embedding-only models. **Automatic** selects the first verified chat-capable model.
 
-In **Jarvis settings**, you can also add instructions such as “Keep answers concise” or “Use Australian English.” Preferences are saved for the current vault on this device. **Use defaults** resets the form; select **Save settings** to apply it.
+In **Assistant settings**, you can also add instructions such as “Keep answers concise” or “Use Australian English.” Preferences are saved for the current vault on this device. **Reset assistant** restores the default name, local provider, and instructions; select **Save settings** to apply it. It does not delete saved credentials or change the embedding model.
 
 If Ollama is offline, you can still capture notes and use the workspace. Retrieval can fall back to keywords and links. Use **Refresh connection** after starting Ollama or installing a model; settings shows the embedding model's availability separately.
+
+### Personalize the assistant and choose a provider
+
+Open the **Assistant settings** gear:
+
+- **Assistant name:** change Jarvis to a name of your choice. Labels, future assistant replies, and capture phrases use the new name. For example, “Hey Atlas, take a note: …”. The original Jarvis phrase and /note still work.
+- **Chat provider:** choose Ollama, GitHub Copilot, OpenAI API, or Anthropic API. For cloud providers, enter a credential and use **Check connection & load models**, or enter an exact model ID. Save to apply the selection.
+- **Custom instructions:** set your preferred response style.
+- **Semantic search → advanced:** select an installed Ollama embedding model. **Save & rebuild embeddings** applies the new model and rebuilds its vectors. Reopen settings to see progress or retry a failed rebuild. Keyword and link retrieval remains available.
+
+OpenAI and Anthropic require API keys with model access. GitHub Copilot uses the official SDK and a GitHub token with **Copilot Requests** permission for an account with Copilot access. Provider usage limits and billing apply; a subscription to a separate chat application is not an API key.
+
+Credentials are saved only on the backend, in the current vault's settings file with owner-only permissions on supported filesystems. They are never returned through settings responses or stored in browser storage. They are **not encrypted on disk**; protect backups of the state directory. Leave the password field blank to retain a credential, or use the removal checkbox.
+
+Server environment credentials are also supported: **OPENAI_API_KEY**, **ANTHROPIC_API_KEY**, and **COPILOT_GITHUB_TOKEN**. Removing a saved credential does not remove an environment credential.
+
+Copilot runs in a temporary isolated workspace with direct tools, memory, and config discovery disabled. Pensieve retains control of task creation and proposal acceptance. Existing conversation titles are preserved when the assistant is renamed.
 
 ### Saving and keeping your work
 
@@ -206,7 +223,7 @@ Multiple vaults can be added and selected through the vault menu. Auxiliary stat
 └── vaults/<vault-path-hash>/
     ├── jarvis-settings.json
     ├── index_state.json
-    ├── embeddings_cache.json
+    ├── embeddings-<model-hash>.json
     └── ... memory and proposal state
 ```
 
@@ -289,10 +306,14 @@ Production smoke checks use disposable vaults to exercise startup, built assets,
 
 - Save before navigating away from an edited item; recovery of unsaved navigation drafts is not implemented.
 - Files edited outside Pensieve without a Git commit can leave the knowledge index stale. Use **History → Full Index** to rebuild it.
-- Chat model quality and speed depend on the installed model and hardware.
+- Chat model quality and speed depend on the selected provider, model, and (for local inference) hardware.
 - Browser dictation support varies; wake-word activation is not implemented.
 - Git history and remote synchronization are not automatic off-device backup guarantees.
 - Desktop packaging is currently configured for Linux; the TUI has a smaller feature set.
+
+## Provider references
+
+Adapters use the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/text), [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages/create), and [GitHub Copilot SDK](https://github.com/github/copilot-sdk). Automated tests mock provider responses and credentials; live account access and model quality need verification with your own configuration.
 
 ## License
 

@@ -4,22 +4,22 @@ import { useDictation } from '../hooks/useDictation';
 import { useJarvis } from './JarvisContext';
 
 export const JarvisHud: React.FC<{ hero?: boolean }> = ({ hero = false }) => {
-  const { draft, setDraft, askRef, send, isSending, overlayOpen } = useJarvis();
+  const { draft, setDraft, askRef, send, isSending, overlayOpen, settings } = useJarvis();
   const { isListening, isSupported, toggleListening, stopListening, interimTranscript, error } = useDictation({
     onResult: (text, final) => { if (final && text) setDraft((prev) => prev ? prev + ' ' + text : text); },
   });
   return <div className={hero ? 'capture-wrap hero-capture' : 'capture-wrap'}>
     <form className="capture-composer" onSubmit={(e) => { e.preventDefault(); stopListening(); void send(); }}>
       <Sparkles size={21} className="capture-spark" />
-      <input ref={hero && overlayOpen ? undefined : askRef} aria-label="Ask Jarvis or take a note"
+      <input ref={hero && overlayOpen ? undefined : askRef} aria-label={'Ask ' + settings.name + ' or take a note'}
         value={draft} onChange={(e) => setDraft(e.target.value)} disabled={isSending}
-        placeholder={isListening ? 'Listening…' : 'Hey Jarvis, take a note…'} />
-      {isSupported && <button type="button" aria-label={isListening ? 'Stop dictation' : 'Dictate to Jarvis'}
+        placeholder={isListening ? 'Listening…' : 'Hey ' + settings.name + ', take a note…'} />
+      {isSupported && <button type="button" aria-label={isListening ? 'Stop dictation' : 'Dictate to ' + settings.name}
         aria-pressed={isListening} onClick={toggleListening} className={isListening ? 'mic-active' : ''}
         title="Dictate, review your words, then send">
         {isListening ? <MicOff size={18} /> : <Mic size={18} />}
       </button>}
-      <button className="send-button" type="submit" disabled={!draft.trim() || isSending} aria-label="Send to Jarvis">
+      <button className="send-button" type="submit" disabled={!draft.trim() || isSending} aria-label={'Send to ' + settings.name}>
         <ArrowUp size={19} />
       </button>
     </form>
